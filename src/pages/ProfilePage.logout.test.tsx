@@ -10,7 +10,7 @@ const { logout, toast } = vi.hoisted(() => ({
 
 vi.mock('../utils/anchoredToast', () => ({ default: toast }));
 vi.mock('../context/AuthContext', () => ({
-  useAuth: () => ({ user: { id: 'me', email: 'me@example.com', username: 'me', fullName: 'Me', avatar: null, role: 'member', storageQuotaBytes: 1 }, logout }),
+  useAuth: () => ({ user: { id: 'me', email: 'me@example.com', username: 'me', fullName: 'Me', avatar: null, role: 'member', storageQuotaBytes: 1 }, authMethods: { passwords: true, magicLinks: false, passkeys: false }, logout }),
 }));
 vi.mock('../context/BandsContext', () => ({ useBands: () => ({ bands: [] }) }));
 

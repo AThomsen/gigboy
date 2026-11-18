@@ -2,24 +2,25 @@ import { eq } from 'drizzle-orm';
 import bcrypt from 'bcrypt';
 import { db } from './client.js';
 import { users } from './schema.js';
+import { loadAuthConfig } from '../lib/authConfig.js';
 
 const BCRYPT_ROUNDS = 12;
 
 /**
- * Idempotent admin bootstrap. If ADMIN_EMAIL/ADMIN_PASSWORD are both set and the server has no
- * admin yet, creates one. If both are unset, or any admin exists, this is a no-op: the first admin
- * may have changed their email since, so it can't be recognised by ADMIN_EMAIL. If a user with that
- * email already exists but isn't an admin, it is left untouched — we never silently promote an
- * existing account to admin.
+ * Idempotent admin bootstrap. If ADMIN_EMAIL (and ADMIN_PASSWORD, when passwords are on) is set
+ * and the server has no admin yet, creates one. If ADMIN_EMAIL is unset, or any admin exists, this
+ * is a no-op: the first admin may have changed their email since, so it can't be recognised by
+ * ADMIN_EMAIL. If a user with that email already exists but isn't an admin, it is left untouched —
+ * we never silently promote an existing account to admin.
  */
 export async function bootstrapAdmin(): Promise<void> {
   const email = process.env.ADMIN_EMAIL;
   const password = process.env.ADMIN_PASSWORD;
 
-  if (!email && !password) return;
-  if (!email || !password) {
-    throw new Error('ADMIN_EMAIL and ADMIN_PASSWORD must both be set, or both left unset.');
-  }
+  // Validates the whole sign-in setup, including which ADMIN_* variables it needs: with
+  // AUTH_PASSWORDS=false the admin has no password and signs in with an emailed link.
+  loadAuthConfig();
+  if (!email) return;
 
   const [admin] = await db.select({ id: users.id }).from(users).where(eq(users.role, 'admin')).limit(1);
   if (admin) {
@@ -37,7 +38,7 @@ export async function bootstrapAdmin(): Promise<void> {
     return;
   }
 
-  const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
+  const passwordHash = password ? await bcrypt.hash(password, BCRYPT_ROUNDS) : null;
   const id = crypto.randomUUID();
   const username = emailLower.split('@')[0] || 'admin';
 
