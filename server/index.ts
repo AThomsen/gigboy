@@ -15,6 +15,12 @@ import { authPasswordRateLimit, authRateLimit } from './middleware/rateLimit.js'
 import { authRouter } from './routes/auth.js';
 import { magicLinkRouter } from './routes/magicLinks.js';
 import { passkeysRouter } from './routes/passkeys.js';
+import { createUltimateGuitarRouter } from './routes/ultimateGuitar.js';
+import {
+  createUltimateGuitarService,
+  readUltimateGuitarMaxRequestsPerHour,
+  readUltimateGuitarSearchEnabled,
+} from './lib/ultimateGuitar.js';
 import { getAuthConfig } from './lib/authConfig.js';
 import { checkMailerAtStartup } from './lib/mailer.js';
 import { adminInvitesRouter, publicInvitesRouter } from './routes/invites.js';
@@ -68,6 +74,12 @@ console.log(
   `Sign-in methods: ${[authConfig.passwords && 'password', authConfig.magicLinks && 'email link/code', authConfig.passkeys && 'passkey'].filter(Boolean).join(', ')}`,
 );
 if (authConfig.magicLinks) checkMailerAtStartup();
+// Validated here so a bad ULTIMATE_GUITAR_* value stops startup instead of a request.
+const ultimateGuitarSearch = readUltimateGuitarSearchEnabled();
+const ultimateGuitarMaxRequestsPerHour = readUltimateGuitarMaxRequestsPerHour();
+console.log(
+  `Ultimate Guitar search: ${ultimateGuitarSearch ? `on, at most ${ultimateGuitarMaxRequestsPerHour} requests to UG per hour` : 'off'}`,
+);
 
 // Served over HTTPS (PUBLIC_ORIGIN says so) but the session cookie isn't marked Secure: it would
 // still be sent over plain HTTP if anyone reaches the server that way. Easy to miss, so say it.
@@ -128,6 +140,11 @@ app.use('/api/admin/bands', adminBandsRouter);
 app.use('/api/invites', authRateLimit, publicInvitesRouter);
 // Band invite lookup and sign-up from a band invite link (accepting as a signed-in user is under /api/bands).
 app.use('/api/band-invites', authRateLimit, publicBandInvitesRouter);
+// Rate-limited like auth: each request makes an outbound request to Ultimate Guitar.
+app.use('/api/ultimate-guitar', authRateLimit, createUltimateGuitarRouter({
+  enabled: ultimateGuitarSearch,
+  service: createUltimateGuitarService({ maxRequestsPerHour: ultimateGuitarMaxRequestsPerHour }),
+}));
 app.use('/api/storage-usage', storageUsageRouter);
 app.use('/api/song-badges', songBadgesRouter);
 app.use('/api/bands/:bandId/songs/:songId/attachments', bandAttachmentsRouter);

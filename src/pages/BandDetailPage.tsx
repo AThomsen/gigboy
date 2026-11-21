@@ -2,7 +2,7 @@ import i18n from '../i18n';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import toast from '../utils/anchoredToast';
-import { Folder, FolderInput, Plus, Search, Settings, Upload, X } from 'lucide-react';
+import { Folder, FolderInput, Guitar, Plus, Search, Settings, Upload, X } from 'lucide-react';
 import { useBands } from '../context/BandsContext';
 import { generateId } from '../lib/uuid';
 import { useAuth } from '../context/AuthContext';
@@ -24,12 +24,14 @@ import { useRefreshOnReturn } from '../hooks/useRefreshOnReturn';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { useTranslation } from 'react-i18next';
 import { buildSetlistEntries } from '../lib/setlistBreaks';
+import { useUltimateGuitarSearch } from '../hooks/useUltimateGuitarSearch';
 
 export default function BandDetailPage() {
   const { t } = useTranslation();
   const { id } = useParams();
   const { pathname, state } = useLocation();
   const navigate = useNavigate();
+  const ultimateGuitarSearch = useUltimateGuitarSearch();
   const { user } = useAuth();
   const {
     bands,
@@ -799,6 +801,18 @@ export default function BandDetailPage() {
               >
                 <Upload size={15} aria-hidden="true" />
                 <span className="btn-label">{t('pageHeader.import')}</span>
+              </button>
+            )}
+            {canEditBand && ultimateGuitarSearch && (
+              <button
+                type="button"
+                className="btn btn--secondary"
+                onClick={() => navigate('/songs/new', { state: { addSongScope: { kind: 'band', bandId: band.id }, openUltimateGuitar: true } })}
+                title="Import a song from Ultimate Guitar"
+                aria-label="Import a song from Ultimate Guitar"
+              >
+                <Guitar size={15} aria-hidden="true" />
+                <span className="btn-label">Ultimate Guitar</span>
               </button>
             )}
             <button

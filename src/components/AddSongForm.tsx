@@ -2,7 +2,7 @@ import i18n from '../i18n';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useBeforeUnload, useLocation, useNavigate, useBlocker } from 'react-router-dom';
 import { flushSync } from 'react-dom';
-import { ChevronDown, FileUp, Minus, Music, Pencil, Plus, Redo2, Save, Undo2, Wand2, X } from 'lucide-react';
+import { ChevronDown, FileUp, Guitar, Minus, Music, Pencil, Plus, Redo2, Save, Undo2, Wand2, X } from 'lucide-react';
 import toast from '../utils/anchoredToast';
 import { generateId } from '../lib/uuid';
 import type { Song } from '../types';
@@ -21,7 +21,10 @@ import StrumEditorModal from './StrumEditorModal';
 import StrumDisplay from './StrumDisplay';
 import { extractStrumBlocks, replaceNthStrumBlock, serializeStrumBar, uniqueChords, type StrumBlock } from '../utils/strumParser';
 import { parseSongMedia } from '../utils/songMedia';
-import { parseImportedSongFile, SONG_TEXT_IMPORT_ACCEPT } from '../utils/songImport';
+import { parseImportedSongFile, parseImportedSongText } from '../utils/songImport';
+import UltimateGuitarImportModal from './UltimateGuitarImportModal';
+import { useUltimateGuitarSearch } from '../hooks/useUltimateGuitarSearch';
+import type { UltimateGuitarTab } from '../lib/dataClient/types';
 import { formatDuration, parseDuration } from '../utils/duration';
 import { useTranslation } from 'react-i18next';
 
@@ -40,7 +43,12 @@ interface Props {
     /** Where to go after saving instead of the song page (e.g. back into concert mode). */
     returnTo?: { path: string; state?: unknown };
   };
+  /** Open the Ultimate Guitar import dialog right away (from the Library's import menu). */
+  openUltimateGuitarOnMount?: boolean;
 }
+
+const UG_SHARE_FILE_TITLE_HINT =
+  'Imported from Ultimate Guitar. Its shared file doesn’t include the song’s title or artist — type them in above.';
 
 const PLACEHOLDER = `{title: My Song}
 {artist: Artist Name}
@@ -87,6 +95,7 @@ export default function AddSongForm({
   initialSongListId,
   onSongListChange,
   songPageState,
+  openUltimateGuitarOnMount = false,
 }: Props) {
   const { t } = useTranslation();
   const navigate = useNavigate();
@@ -125,6 +134,9 @@ const [tempo, setTempo] = useState(initialSong?.tempo !== undefined ? String(ini
   const [metadataOpen, setMetadataOpen] = useState(true);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const importInputRef = useRef<HTMLInputElement>(null);
+  const titleInputRef = useRef<HTMLInputElement>(null);
+  const ultimateGuitarSearch = useUltimateGuitarSearch();
+  const [showUltimateGuitar, setShowUltimateGuitar] = useState(openUltimateGuitarOnMount);
   const autosaveTimerRef = useRef<number | null>(null);
   const saveGenerationRef = useRef(0);
   /** Settles when the save now on its way does. */
@@ -352,8 +364,11 @@ const [tempo, setTempo] = useState(initialSong?.tempo !== undefined ? String(ini
     setIsImportingFile(true);
     try {
       const imported = await parseImportedSongFile(file);
-      setTitle(imported.title);
-      setArtist(imported.artist ?? '');
+      // UG's share file has no title or artist: keep whatever is already typed in.
+      if (imported.title) {
+        setTitle(imported.title);
+        setArtist(imported.artist ?? '');
+      }
       if (imported.composer !== undefined) setComposer(imported.composer);
       if (imported.lyricist !== undefined) setLyricist(imported.lyricist);
       if (imported.language) {
@@ -368,9 +383,14 @@ const [tempo, setTempo] = useState(initialSong?.tempo !== undefined ? String(ini
       setChordpro(imported.chordpro);
       setParseWarnings(imported.warnings);
       setDetectedSource(imported.detectedSource ?? null);
-      setParseStatus(mode === 'edit' ? t('songView.updatedFromFile', { file: file.name }) : t('songForm.importedFrom', { file: file.name }));
       setPreview(false);
       setErrors([]);
+      if (imported.title) {
+        setParseStatus(mode === 'edit' ? t('songView.updatedFromFile', { file: file.name }) : t('songForm.importedFrom', { file: file.name }));
+      } else {
+        setParseStatus(UG_SHARE_FILE_TITLE_HINT);
+        if (!title.trim()) window.setTimeout(() => titleInputRef.current?.focus(), 0);
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : t('songView.importFailed');
       setErrors([message]);
@@ -381,6 +401,26 @@ const [tempo, setTempo] = useState(initialSong?.tempo !== undefined ? String(ini
         importInputRef.current.value = '';
       }
     }
+  }
+
+  function applyUltimateGuitarTab(tab: UltimateGuitarTab) {
+    const draft = parseImportedSongText(tab.title || 'Ultimate Guitar', tab.content);
+    // UG's own metadata beats anything guessed from the text.
+    setTitle(tab.title || draft.title);
+    setArtist(tab.artist || draft.artist || '');
+    setKey(tab.key ?? draft.key ?? '');
+    const capo = tab.capo ?? draft.capo;
+    setCapo(capo ? String(capo) : '');
+    if (typeof draft.tempo === 'number') setTempo(String(draft.tempo));
+    setChordpro(draft.chordpro);
+    setParseWarnings(draft.warnings);
+    setDetectedSource('Ultimate Guitar');
+    setParseStatus(
+      `Imported ${tab.type.toLowerCase()} from Ultimate Guitar${tab.capo ? ` (capo ${tab.capo})` : ''}. Check it over before saving.`,
+    );
+    setPreview(false);
+    setErrors([]);
+    setShowUltimateGuitar(false);
   }
 
   function handleParsePasted() {
@@ -693,6 +733,13 @@ const [tempo, setTempo] = useState(initialSong?.tempo !== undefined ? String(ini
         onClose={() => setEditingStrumIdx(null)}
       />
     )}
+    {showUltimateGuitar && (
+      <UltimateGuitarImportModal
+        initialQuery={[artist, title].map((part) => part.trim()).filter(Boolean).join(' ')}
+        onImport={applyUltimateGuitarTab}
+        onClose={() => setShowUltimateGuitar(false)}
+      />
+    )}
     <div className="add-song-page">
       <PageHeader
         title={mode === 'edit' ? t('songPages.editSong') : t('songPages.newSong')}
@@ -742,7 +789,7 @@ const [tempo, setTempo] = useState(initialSong?.tempo !== undefined ? String(ini
               <div className="form-row">
                 <div className="form-field">
                   <label>{t('songForm.title')}</label>
-                  <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={t('songForm.titlePlaceholder')} />
+                  <input ref={titleInputRef} value={title} onChange={(e) => setTitle(e.target.value)} placeholder={t('songForm.titlePlaceholder')} />
                 </div>
                 <div className="form-field">
                   <label>{t('songForm.artist')}</label>
@@ -885,6 +932,11 @@ const [tempo, setTempo] = useState(initialSong?.tempo !== undefined ? String(ini
               >
                 <FileUp size={14} /> {isImportingFile ? t('songForm.importing') : mode === 'edit' ? t('songView.updateFromFile') : t('songForm.importFile')}
               </button>
+              {ultimateGuitarSearch && (
+                <button type="button" className="preview-toggle" onClick={() => setShowUltimateGuitar(true)}>
+                  <Guitar size={14} /> Ultimate Guitar
+                </button>
+              )}
               {mode === 'add' && (
                 <button type="button" className="preview-toggle" onClick={handleParsePasted}>
                   <Wand2 size={14} /> {t('songForm.parse')}
@@ -951,7 +1003,8 @@ const [tempo, setTempo] = useState(initialSong?.tempo !== undefined ? String(ini
           <input
             ref={importInputRef}
             type="file"
-            accept={SONG_TEXT_IMPORT_ACCEPT}
+            // No accept filter: Ultimate Guitar's iOS share file (`lyrics_tmp`) has no extension,
+            // and iOS greys out files a filter doesn't match. The file is checked after picking.
             onChange={(event) => {
               void handleSongFileImport(event.target.files);
             }}

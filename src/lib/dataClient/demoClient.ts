@@ -4,6 +4,7 @@ import type {
   AdminInvitesClient,
   AdminUsersClient,
   AdminBandsClient,
+  UltimateGuitarClient,
   AuthClient,
   BandAttachmentsClient,
   BandScopedCrudClient,
@@ -219,6 +220,16 @@ const adminUsersClient: AdminUsersClient = {
   },
 };
 
+const ultimateGuitarClient: UltimateGuitarClient = {
+  getStatus: () => delay({ searchEnabled: false }),
+  search: async () => {
+    throw new Error('Importing from Ultimate Guitar is not available in the demo.');
+  },
+  getTab: async () => {
+    throw new Error('Importing from Ultimate Guitar is not available in the demo.');
+  },
+};
+
 export const demoClient: DataClient = {
   auth: authClient,
   bands: bandsClient,
@@ -240,4 +251,5 @@ export const demoClient: DataClient = {
   adminInvites: adminInvitesClient,
   adminUsers: adminUsersClient,
   adminBands: adminBandsClient,
+  ultimateGuitar: ultimateGuitarClient,
 };

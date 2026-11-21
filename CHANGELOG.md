@@ -16,6 +16,13 @@ pre-1.0: minor bumps for features, patch bumps for fixes.
   nobody could sign in with. Admins can change a user's email from the Users tab. Adds a
   database migration (applied automatically by the Docker image). See SELFHOSTING.md →
   Sign-in methods.
+- **Import from Ultimate Guitar.** Search Ultimate Guitar or paste a link from the song form
+  (or the new guitar button in the Library); the song opens in the form with its title,
+  artist, key, capo and chords filled in. Songs shared from the UG app on iPhone (Share → Save
+  to Files, a file called `lyrics_tmp`) import with **Import file**. That's also the way in for
+  Pro/Official versions you have a license for. See Help → Songs. The server caches UG's
+  answers and sends it at most 60 requests an hour (`ULTIMATE_GUITAR_MAX_REQUESTS_PER_HOUR`);
+  `ULTIMATE_GUITAR_SEARCH=false` turns search and link import off.
 
 ## [0.7.4] - 2026-12-26
 
