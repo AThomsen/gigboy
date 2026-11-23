@@ -47,6 +47,7 @@ import { publicCalendarRouter } from './routes/publicCalendar.js';
 import { publicAssetsRouter } from './routes/publicAssets.js';
 import { bandSongHandNotesRouter } from './routes/songHandNotes.js';
 import { bandSongRecordingsRouter } from './routes/songRecordings.js';
+import { bandSongStemsRouter } from './routes/songStems.js';
 import { bandLogosRouter } from './routes/bandLogos.js';
 import { storageUsageRouter } from './routes/storageUsage.js';
 import { songBadgesRouter } from './routes/songBadges.js';
@@ -153,6 +154,7 @@ app.use('/api/bands/:bandId/songs/:songId/recordings/:recordingId/comments', rec
 app.use('/api/bands/:bandId/songs/:songId/recordings', bandSongRecordingsRouter);
 app.use('/api/bands/:bandId/songs/:songId/capo', bandSongCapoRouter);
 app.use('/api/bands/:bandId/songs/:songId/band-transpose', bandSongTransposeRouter);
+app.use('/api/bands/:bandId/songs/:songId/stems', bandSongStemsRouter);
 app.use('/api/bands/:bandId/songs/:songId/scroll', bandSongScrollRouter);
 app.use('/api/bands/:bandId/songs/:songId/revisions', bandSongRevisionsRouter);
 app.use('/api/bands/:bandId/song-prefs', bandSongPrefsRouter);

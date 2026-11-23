@@ -71,7 +71,7 @@ registerRoute(
     // An endless event stream, and sound files (Range / 206 partial answers): neither may be
     // cached or reassembled here. Both misbehave badly in the installed app.
     && !url.pathname.endsWith('/session/stream')
-    && !/\/recordings\/[^/]+\/download$/.test(url.pathname),
+    && !/\/(recordings|stems)\/[^/]+\/download$/.test(url.pathname),
   async ({ request, event }) => {
     const cache = await caches.open(OFFLINE_CACHE);
     const saved = await cache.match(request, { ignoreVary: true });

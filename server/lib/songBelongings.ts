@@ -8,6 +8,7 @@ import {
   songMemberPrefs,
   songRecordings,
   songRevisions,
+  songStems,
   users,
 } from '../db/schema.js';
 
@@ -21,6 +22,7 @@ const BELONGINGS = {
   recordings: { table: songRecordings, songId: songRecordings.songId, person: 'recorderUserId', needsPerson: false },
   recordingComments: { table: recordingComments, songId: recordingComments.songId, person: 'authorUserId', needsPerson: false },
   attachments: { table: attachments, songId: attachments.songId, person: 'uploaderUserId', needsPerson: false },
+  stems: { table: songStems, songId: songStems.songId, person: 'uploaderUserId', needsPerson: false },
   handNotes: { table: handNotes, songId: handNotes.songId, person: 'authorUserId', needsPerson: true },
   revisions: { table: songRevisions, songId: songRevisions.songId, person: 'editorUserId', needsPerson: false },
   memberPrefs: { table: songMemberPrefs, songId: songMemberPrefs.songId, person: 'userId', needsPerson: true },
@@ -67,9 +69,9 @@ export async function restoreSongBelongings(tx: Pick<typeof db, 'select' | 'inse
   }
 }
 
-/** The stored files of a song's recordings and PDFs. */
+/** The stored files of a song's recordings, PDFs and stems. */
 export function belongingsStorageKeys(belongings: SongBelongings | undefined): string[] {
-  return [...(belongings?.recordings ?? []), ...(belongings?.attachments ?? [])]
+  return [...(belongings?.recordings ?? []), ...(belongings?.attachments ?? []), ...(belongings?.stems ?? [])]
     .map((row) => row.storageKey)
     .filter((key): key is string => typeof key === 'string' && key !== '');
 }

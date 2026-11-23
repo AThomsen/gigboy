@@ -23,6 +23,15 @@ pre-1.0: minor bumps for features, patch bumps for fixes.
   Pro/Official versions you have a license for. See Help → Songs. The server caches UG's
   answers and sends it at most 60 requests an hour (`ULTIMATE_GUITAR_MAX_REQUESTS_PER_HOUR`);
   `ULTIMATE_GUITAR_SEARCH=false` turns search and link import off.
+- **Stems.** A song can carry stems — separate vocals, drums, bass and so on, e.g. exported
+  from StemDeck or another source separator. Editors choose **Import stems…** in the song's new
+  Stems tool and pick a stem ZIP or MP3/WAV files; the stem names come from the file names.
+  The band plays them together with volume, mute and solo per stem, a waveform to seek on and a
+  gapless A–B loop. Playback stays in sync to the exact sample and fits in a phone's memory: a
+  few seconds of each stem are decoded at a time, and stems are kept in the browser after the
+  first play, so a song you've opened plays without a network connection. Stems count toward
+  the band's storage. Adds a database migration (applied automatically by the Docker image).
+  See SELFHOSTING.md → Stems.
 
 ## [0.7.4] - 2026-12-26
 

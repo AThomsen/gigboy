@@ -119,8 +119,8 @@ describe('badges on song cards', () => {
   it("count typed notes and recordings, and never mention another band's songs", async () => {
     const { badges } = (await app.call('viewer', 'GET', '/api/song-badges?songIds=ours,plain,theirs,ours')).json;
     expect(badges).toEqual({
-      ours: { notes: 1, attachments: 0, recordings: 1 },
-      plain: { notes: 0, attachments: 0, recordings: 0 },
+      ours: { notes: 1, attachments: 0, recordings: 1, stems: 0 },
+      plain: { notes: 0, attachments: 0, recordings: 0, stems: 0 },
     });
     expect((await app.call('viewer', 'GET', '/api/song-badges')).json).toEqual({ badges: {} });
     expect(await status(null, 'GET', '/api/song-badges?songIds=ours')).toBe(401);
