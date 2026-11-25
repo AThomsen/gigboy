@@ -7,6 +7,7 @@ import { buildBandCrudRouter } from './bandResources.js';
 import { requireAuth } from '../middleware/session.js';
 import { requireBandEditor } from '../middleware/bandAccess.js';
 import { removeNullish } from '../lib/serialize.js';
+import { param } from '../lib/routeParam.js';
 
 type GigRow = typeof gigs.$inferSelect;
 
@@ -161,13 +162,13 @@ async function validateGigBody(req: Request, res: Response, next: NextFunction) 
       res.status(400).json({ error: 'kind must be gig or rehearsal.' });
       return;
     }
-    const error = await attachmentsBelongToBand(req.params.bandId, body);
+    const error = await attachmentsBelongToBand(param(req, 'bandId'), body);
     if (error) {
       res.status(400).json({ error });
       return;
     }
-    body.songIds = await ownIds(songs, req.params.bandId, body.songIds);
-    body.songListIds = await ownIds(songLists, req.params.bandId, body.songListIds);
+    body.songIds = await ownIds(songs, param(req, 'bandId'), body.songIds);
+    body.songListIds = await ownIds(songLists, param(req, 'bandId'), body.songListIds);
     next();
   } catch (err) {
     console.error('Failed to validate gig:', err);

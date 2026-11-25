@@ -28,7 +28,7 @@ export function serveBuiltApp(app: express.Express, distDir: string): void {
       res.setHeader('Cache-Control', staticCacheControl(path.relative(distDir, filePath)));
     },
   }));
-  app.get('*', (_req, res) => {
+  app.get('/{*splat}', (_req, res) => {
     res.setHeader('Cache-Control', 'no-cache');
     res.sendFile(path.join(distDir, 'index.html'));
   });
