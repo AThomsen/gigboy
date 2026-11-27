@@ -47,6 +47,7 @@ export default function BandDetailPage() {
     refreshBandInputLists,
     addSongToBandLibrary,
     copySongToBandLibrary,
+    saveBandSongSheet,
     removeSongFromBandLibrary,
     renameBandSongList,
     deleteBandSongList,
@@ -299,12 +300,19 @@ export default function BandDetailPage() {
         }
         if (ref) songIdByRef.set(ref, song.id);
 
+        let sheetId: string | null = null;
         for (const attachment of attachments ?? []) {
           try {
-            await dataClient.bandAttachments.upload(band.id, song.id, attachment);
+            const uploaded = await dataClient.bandAttachments.upload(band.id, song.id, attachment);
+            if (!sheetId && uploaded.mimeType === 'application/pdf') sheetId = uploaded.id;
           } catch {
             failedAttachments += 1;
           }
+        }
+        // A song that is only a PDF (a lead sheet, sheet music) shows it as its chart.
+        if (sheetId && !song.chordpro.trim()) {
+          const sheetError = await saveBandSongSheet(band.id, song.id, sheetId);
+          if (sheetError) failedAttachments += 1;
         }
       })
     );

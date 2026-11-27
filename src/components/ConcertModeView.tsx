@@ -28,6 +28,9 @@ import { useBands } from '../context/BandsContext';
 import type { LyricNoteDocument, SetlistBreak, Song } from '../types';
 import ConcertBreakScreen from './ConcertBreakScreen';
 import ChordDisplay from './ChordDisplay';
+import PdfSheet from './PdfSheet';
+import { preloadPdfSheet } from '../lib/pdfSheet';
+import { songSheetUrl } from '../lib/songSheet';
 import ChordDiagram, { type DiagramInstrument } from './ChordDiagram';
 import { useBandChordVoicings } from '../hooks/useBandChordVoicings';
 import type { useSetlistSession } from '../hooks/useSetlistSession';
@@ -101,6 +104,14 @@ function computePageOffsets(contentEl: HTMLElement, viewportHeight: number): num
       processAtom(child);
     }
   };
+
+  // A PDF sheet: its pages are fitted to the screen, so each starts a page of its own (or two
+  // short ones share one).
+  const sheet = contentEl.querySelector('.pdf-sheet');
+  if (sheet) {
+    for (const page of Array.from(sheet.children)) processAtom(page);
+    return offsets;
+  }
 
   const chordDisplay = contentEl.querySelector('.chord-display');
   if (!chordDisplay) return offsets;
@@ -514,6 +525,8 @@ export default function ConcertModeView({
   const [pageOffsets, setPageOffsets] = useState<number[]>([0]);
   // Which way the pages run: down the chart, or across its columns on a wide screen.
   const [pageAxis, setPageAxis] = useState<'x' | 'y'>('y');
+  // How tall a PDF sheet's page may be to fit the screen whole (the screen less what's above it).
+  const [sheetPageHeight, setSheetPageHeight] = useState(0);
   const currentPageCount = pageOffsets.length;
   // For effects that run on the leader's updates, not on this screen's layout.
   const currentIndexRef = useRef(currentIndex);
@@ -599,6 +612,18 @@ export default function ConcertModeView({
   const isMultiSong = songs.length > 1;
   const activeSong = songs[currentIndex] ?? null;
   const myCapo = activeSong ? capoBySongId?.[activeSong.id] ?? 0 : 0;
+
+  // A song can show one of its PDF attachments (a lead sheet, sheet music) instead of its chart.
+  const sheetUrlFor = useCallback((song: Song) => (
+    bandId && song.sheetAttachmentId ? songSheetUrl(bandId, song.id, song.sheetAttachmentId) : null
+  ), [bandId]);
+  // Have the neighbouring songs' sheets ready for the page turn.
+  useEffect(() => {
+    for (const song of [songs[currentIndex + 1], songs[currentIndex - 1]]) {
+      const url = song ? sheetUrlFor(song) : null;
+      if (url) preloadPdfSheet(url);
+    }
+  }, [songs, currentIndex, sheetUrlFor]);
 
   // Autoscroll speed. A song stores how long it takes to play through the chart (pauses
   // included); the play position moves down the chart at chart height ÷ (that time − pauses),
@@ -943,6 +968,11 @@ export default function ConcertModeView({
       content.style.transform = 'none';
       content.style.clipPath = '';
 
+      const sheet = content.querySelector('.pdf-sheet');
+      if (sheet) {
+        const sheetTop = sheet.getBoundingClientRect().top - content.getBoundingClientRect().top;
+        setSheetPageHeight(Math.max(120, Math.floor(vh - sheetTop - 2)));
+      }
       const offsets = layoutChart(content, viewport.clientWidth, vh, !continuous, { allowed: columnsOn });
       const axis = content.dataset.pageAxis === 'x' ? 'x' : 'y';
       setColumnsFit(content.dataset.columnsFit !== undefined);
@@ -2158,6 +2188,7 @@ export default function ConcertModeView({
   }
 
   const currentSong = songs[currentIndex] ?? songs[0];
+  const currentSheetUrl = currentSong ? sheetUrlFor(currentSong) : null;
   if (!currentSong) {
     return (
       <div className="not-found">
@@ -2381,28 +2412,32 @@ export default function ConcertModeView({
                 style={continuous ? undefined : pageStyle(currentPageInSong)}
               >
                 <div className="song-notes-stage">
-                  <ChordDisplay
-                    chordpro={currentSong.chordpro}
-                    transpose={transpose}
-                    capo={myCapo}
-                    showChords={showChords}
-                    showLyrics={showLyrics}
-                    notation={chordNotation}
-                    bpm={currentSong.tempo}
-                    timeSignature={currentSong.timeSignature}
-                    instrument={chordInstrument ?? undefined}
-                    hideMetaDirectives
-                    onChordClick={showChords && chordInstrument
-                      ? (chord, rect) => {
-                        setActiveChord((previous) =>
-                          previous?.chord === chord && previous.rect.top === rect.top
-                            ? null
-                            : { chord, rect }
-                        );
-                      }
-                      : undefined}
-                    pinnedLineIds={pinnedLineIds}
-                  />
+                  {currentSheetUrl ? (
+                    <PdfSheet url={currentSheetUrl} maxPageHeight={continuous ? undefined : sheetPageHeight || undefined} />
+                  ) : (
+                    <ChordDisplay
+                      chordpro={currentSong.chordpro}
+                      transpose={transpose}
+                      capo={myCapo}
+                      showChords={showChords}
+                      showLyrics={showLyrics}
+                      notation={chordNotation}
+                      bpm={currentSong.tempo}
+                      timeSignature={currentSong.timeSignature}
+                      instrument={chordInstrument ?? undefined}
+                      hideMetaDirectives
+                      onChordClick={showChords && chordInstrument
+                        ? (chord, rect) => {
+                          setActiveChord((previous) =>
+                            previous?.chord === chord && previous.rect.top === rect.top
+                              ? null
+                              : { chord, rect }
+                          );
+                        }
+                        : undefined}
+                      pinnedLineIds={pinnedLineIds}
+                    />
+                  )}
                   {/* Typed notes, read-only on stage. handNotes defaults to the current
                       user's own notes only. */}
                   {user && (
@@ -2451,18 +2486,22 @@ export default function ConcertModeView({
             return (
               <div className="concert-page-viewport">
                 <div className="concert-page-content song-notes-stage">
-                  <ChordDisplay
-                    chordpro={song.chordpro}
-                    transpose={song.preferredTranspose ?? 0}
-                    capo={capoBySongId?.[song.id] ?? 0}
-                    showChords={showChords}
-                    showLyrics={showLyrics}
-                    notation={chordNotation}
-                    bpm={song.tempo}
-                    timeSignature={song.timeSignature}
-                    instrument={chordInstrument ?? undefined}
-                    hideMetaDirectives
-                  />
+                  {sheetUrlFor(song) ? (
+                    <PdfSheet url={sheetUrlFor(song)!} maxPageHeight={continuous ? undefined : sheetPageHeight || undefined} />
+                  ) : (
+                    <ChordDisplay
+                      chordpro={song.chordpro}
+                      transpose={song.preferredTranspose ?? 0}
+                      capo={capoBySongId?.[song.id] ?? 0}
+                      showChords={showChords}
+                      showLyrics={showLyrics}
+                      notation={chordNotation}
+                      bpm={song.tempo}
+                      timeSignature={song.timeSignature}
+                      instrument={chordInstrument ?? undefined}
+                      hideMetaDirectives
+                    />
+                  )}
                   {user && myNotes.length > 0 && (
                     <SongTextNotesOverlay
                       visible
@@ -2617,7 +2656,7 @@ export default function ConcertModeView({
       {activeChord && chordInstrument && (
         <ChordDiagram
           chord={activeChord.chord}
-          instrument={chordInstrument}
+          instrument={chordInstrument ?? undefined}
           anchorRect={activeChord.rect}
           onClose={() => setActiveChord(null)}
           voicingOverride={chordVoicings.overrideFor('guitar', activeChord.chord)}

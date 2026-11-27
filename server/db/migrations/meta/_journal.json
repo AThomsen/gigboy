@@ -218,6 +218,13 @@
       "when": 1798189214500,
       "tag": "0030_song_stems",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1798189227327,
+      "tag": "0031_song_sheet_attachment",
+      "breakpoints": true
     }
   ]
 }

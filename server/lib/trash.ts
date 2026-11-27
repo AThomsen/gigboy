@@ -193,7 +193,11 @@ async function restoreTrashRowUnchecked(row: TrashRow, payload: Record<string, u
           createdAt: payload.createdAt ? new Date(payload.createdAt as string) : new Date(),
           updatedAt: new Date(),
         });
-        await restoreSongBelongings(tx, (payload.belongings as SongBelongings | undefined) ?? {});
+        const belongings = (payload.belongings as SongBelongings | undefined) ?? {};
+        await restoreSongBelongings(tx, belongings);
+        // The PDF shown as the chart: only now does it exist again for the song to point to.
+        const sheet = belongings.attachments?.find((attachment) => attachment.id === payload.sheetAttachmentId);
+        if (sheet) await tx.update(songs).set({ sheetAttachmentId: sheet.id as string }).where(eq(songs.id, payload.id as string));
       });
       return { ok: true };
     }

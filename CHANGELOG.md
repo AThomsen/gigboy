@@ -36,6 +36,14 @@ pre-1.0: minor bumps for features, patch bumps for fixes.
   first play, so a song you've opened plays without a network connection. Stems count toward
   the band's storage. Adds a database migration (applied automatically by the Docker image).
   See SELFHOSTING.md → Stems.
+- **PDF sheets.** A lead sheet or sheet music received as a PDF can be a song's chart: its
+  pages show in place of the ChordPro chart in the song view, concert mode (one whole page per
+  screen with pages, full width when scrolling) and the setlist print. Importing a PDF from the
+  Library, or with **Import file** on the song form, makes a song of it; for an existing song,
+  editors press the music-sheet button next to a PDF in Attachments. Shown light-on-dark in the
+  dark and stage themes. Rendered in the browser with pdf.js, loaded only when a sheet is shown.
+  Adds a database migration (`songs.sheet_attachment_id`, applied automatically by the Docker
+  image).
 
 ## [0.7.4] - 2026-12-26
 

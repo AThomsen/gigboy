@@ -35,6 +35,7 @@ import { compareBands } from '../lib/bandUtils';
 import { saveSongScrollSeconds } from '../lib/songScroll';
 import { saveBandTranspose } from '../lib/songMemberPrefs';
 import { saveLatest } from '../lib/saveLatest';
+import { saveSongSheet } from '../lib/songSheet';
 
 /** Strip keys with undefined values so the API doesn't choke on them. */
 function stripUndefinedFields<T extends object>(obj: T): T {
@@ -86,7 +87,7 @@ function withoutKey<V>(record: Record<string, V> | undefined, key: string): Reco
 }
 
 /** Not part of a song edit: saved on their own, or kept by the server. */
-const NOT_SONG_EDITS = new Set(['id', 'createdAt', 'updatedAt', 'scrollSeconds']);
+const NOT_SONG_EDITS = new Set(['id', 'createdAt', 'updatedAt', 'scrollSeconds', 'sheetAttachmentId']);
 
 /** The fields of `song` that differ from `base`; one missing from `song` is given as undefined. */
 function changedSongFields(base: Song, song: Song): Partial<Song> {
@@ -140,6 +141,8 @@ interface BandsContextValue {
   saveBandSongScrollSeconds: (bandId: string, songId: string, scrollSeconds: number) => Promise<string | null>;
   /** Saves the key the whole band sees a song in (editors only). Not a song edit: no revision. */
   saveBandSongTranspose: (bandId: string, songId: string, transpose: number) => Promise<string | null>;
+  /** Shows one of a song's PDF attachments as its chart, or null for the ChordPro chart (editors only). Not a song edit: no revision. */
+  saveBandSongSheet: (bandId: string, songId: string, attachmentId: string | null) => Promise<string | null>;
   removeSongFromBandLibrary: (bandId: string, songId: string) => Promise<string | null>;
   addBandSongList: (
     bandId: string,
@@ -879,6 +882,21 @@ export function BandsProvider({ children }: { children: ReactNode }) {
     })),
   }), [bandSongsByBandId, setBandSongsByBandId]);
 
+  const saveBandSongSheet = useCallback(async (bandId: string, songId: string, attachmentId: string | null) => {
+    try {
+      const saved = await saveSongSheet(bandId, songId, attachmentId);
+      setBandSongsByBandId((prev) => ({
+        ...prev,
+        [bandId]: (prev[bandId] ?? []).map((entry) => (
+          entry.id === songId ? { ...entry, sheetAttachmentId: saved ?? undefined } : entry
+        )),
+      }));
+      return null;
+    } catch (error) {
+      return error instanceof Error ? error.message : 'Failed to show the PDF as the chart.';
+    }
+  }, [setBandSongsByBandId]);
+
   const removeSongFromBandLibrary = useCallback(async (bandId: string, songId: string) => {
     if (!userId) {
       return i18n.t('bandErrors.bandLibrariesRequireASignedIn');
@@ -1614,6 +1632,7 @@ export function BandsProvider({ children }: { children: ReactNode }) {
     updateBandSong,
     saveBandSongScrollSeconds,
     saveBandSongTranspose,
+    saveBandSongSheet,
     removeSongFromBandLibrary,
     updateBandLibraryAppearance,
     updateBandLogo,
@@ -1662,6 +1681,7 @@ export function BandsProvider({ children }: { children: ReactNode }) {
     updateBandSong,
     saveBandSongScrollSeconds,
     saveBandSongTranspose,
+    saveBandSongSheet,
     bandSetlistsByBandId,
     bandSongListsByBandId,
     bandSongsByBandId,
