@@ -14388,6 +14388,62 @@ input.stageplot-legend-number:focus {
     flex: none;
   }
 
+  /* Song page: the header drops its card frame too, and its section captions go (the
+     controls say what they are). */
+  .song-view-header {
+    background: transparent;
+    border: none;
+    border-radius: 0;
+    box-shadow: none;
+    padding: 0;
+    gap: var(--space-lg);
+  }
+
+  .song-toolbar-section-head {
+    display: none;
+  }
+
+  /* The tools show only their icons (each button has an aria-label and a tooltip). */
+  .song-toolbar-row--tool-switches .song-toolbar-tool-label {
+    display: none;
+  }
+
+  .song-toolbar-row--tool-switches .song-toolbar-tool-btn {
+    min-width: 2.75rem;
+    min-height: 2.75rem;
+    padding: var(--space-xs);
+  }
+
+  .song-toolbar-row--tool-switches .song-toolbar-tool-btn > svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  /* The rows (and the dividers between them) span the full width; the action icons are
+     as large as the tools' and spread across the row. */
+  .song-view-toolbar {
+    align-items: stretch;
+  }
+
+  .song-toolbar-row--actions .song-actions {
+    flex: 1;
+    justify-content: space-between;
+  }
+
+  .song-toolbar-row--actions .song-action-btn,
+  .song-toolbar-row--actions .add-to-list-wrap > .rec-btn,
+  .song-toolbar-row--actions .song-action-btn--labeled {
+    width: 2.75rem;
+    height: 2.75rem;
+    min-height: 2.75rem;
+  }
+
+  .song-toolbar-row--actions .song-action-btn svg,
+  .song-toolbar-row--actions .rec-btn svg {
+    width: 18px;
+    height: 18px;
+  }
+
   /* A scrolling row would clip the chord search dropdown. While it's open (Chord is the
      first button, so the row is at its start) the row stops scrolling, and the field
      clips sideways instead so the rest of the row can't widen the page. */
