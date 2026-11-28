@@ -209,6 +209,18 @@ function parseChordModel(chord: string): ChordModel | null {
   };
 }
 
+/**
+ * The chord tones to show on the piano: the triad and seventh/sixth in the first octave, with
+ * the other extensions (9ths, 11ths, altered tensions — anything below the fifth that isn't
+ * part of the triad) raised an octave, so e.g. G7 shows G B D F and Cadd9 shows C E G D.
+ */
+function getPianoIntervals(model: ChordModel): number[] {
+  const triad = new Set(model.triadIntervals);
+  return model.fullIntervals
+    .map((n) => (!triad.has(n) && n < 7 ? n + 12 : n))
+    .sort((a, b) => a - b);
+}
+
 function inversionLabel(index: number): string {
   if (index === 0) return 'Root';
   if (index === 1) return '1st inv';
@@ -568,14 +580,14 @@ export default function ChordDiagram({
   const stringCount = fretInstrument === 'ukulele' ? 4 : 6;
   const canEditThisVoicing = canEditVoicing && instrument !== 'piano' && Boolean(onSaveVoicing);
   const chordModel = useMemo(() => parseChordModel(chord), [chord]);
-  const triadIntervals = useMemo(() => chordModel?.triadIntervals ?? [], [chordModel]);
-  const inversionSteps = Math.max(1, triadIntervals.length);
+  const pianoIntervals = useMemo(() => (chordModel ? getPianoIntervals(chordModel) : []), [chordModel]);
+  const inversionSteps = Math.max(1, pianoIntervals.length);
   const effectiveInversion = showInversions ? inversionIndex : 0;
 
   const pianoNotes = useMemo(() => {
     if (!chordModel) return [];
-    return buildPianoNotes(chordModel.rootPc, triadIntervals, effectiveInversion);
-  }, [chordModel, triadIntervals, effectiveInversion]);
+    return buildPianoNotes(chordModel.rootPc, pianoIntervals, effectiveInversion);
+  }, [chordModel, pianoIntervals, effectiveInversion]);
 
   const activePianoNotes = useMemo(() => new Set(pianoNotes), [pianoNotes]);
 
@@ -685,7 +697,7 @@ export default function ChordDiagram({
           );
         })()
       ) : (
-        chordModel && triadIntervals.length > 0 ? (
+        chordModel && pianoIntervals.length > 0 ? (
           <>
             <div className="piano-diagram-controls">
               <label className="piano-diagram-toggle">
@@ -712,11 +724,9 @@ export default function ChordDiagram({
               )}
             </div>
             <PianoDiagram activeNotes={activePianoNotes} />
-            <p className="chord-diagram-hint">
-              Triad view
-              {showInversions && inversionSteps > 1 ? ` (${inversionLabel(inversionIndex)})` : ''}
-              {chordModel.fullIntervals.length > triadIntervals.length ? ' from extended chord' : ''}
-            </p>
+            {showInversions && inversionSteps > 1 && (
+              <p className="chord-diagram-hint">{inversionLabel(inversionIndex)}</p>
+            )}
           </>
         ) : (
           <p className="chord-diagram-unavailable">No piano diagram for {displayedChord}</p>
