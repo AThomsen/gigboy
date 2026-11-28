@@ -54,6 +54,12 @@ describe('has filters', () => {
     expect(matchesSongFilters(plain, { ...EMPTY_SONG_FILTERS, has: ['notes'] })).toBe(false);
   });
 
+  it('detects stems from the badge counts, treating a missing count as none', () => {
+    const withStems = { b: { notes: 0, attachments: 0, recordings: 0, stems: 4 } };
+    expect(matchesSongFilters(plain, { ...EMPTY_SONG_FILTERS, has: ['stems'] }, withStems)).toBe(true);
+    expect(matchesSongFilters(plain, { ...EMPTY_SONG_FILTERS, has: ['stems'] }, counts)).toBe(false);
+  });
+
   it('drops unknown stored has values', () => {
     expect(parseStoredFilters('{"has":["tabs","bogus"]}').has).toEqual(['tabs']);
   });

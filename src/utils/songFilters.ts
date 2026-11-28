@@ -65,7 +65,7 @@ export function normalizeArtist(raw?: string): string | undefined {
 }
 
 export interface HasOption {
-  id: 'tabs' | 'recordings' | 'notes' | 'attachments';
+  id: 'tabs' | 'recordings' | 'notes' | 'attachments' | 'stems';
   label: string;
 }
 
@@ -75,6 +75,7 @@ export const HAS_OPTIONS: HasOption[] = [
   { id: 'recordings', label: 'Recordings' },
   { id: 'notes', label: 'Notes' },
   { id: 'attachments', label: 'Attachments' },
+  { id: 'stems', label: 'Stems' },
 ];
 
 export type SongBadgeLookup = Record<string, SongBadgeCounts | undefined>;
@@ -86,6 +87,7 @@ function songHas(song: Song, id: string, counts?: SongBadgeLookup): boolean {
   if (id === 'recordings') return c.recordings > 0;
   if (id === 'notes') return c.notes > 0;
   if (id === 'attachments') return c.attachments > 0;
+  if (id === 'stems') return (c.stems ?? 0) > 0;
   return false;
 }
 

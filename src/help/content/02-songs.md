@@ -15,7 +15,7 @@ The **Library** is every song your band owns. Click a song to open it. The list/
 
 - Type in the search box to match **title, artist, tags or language**.
 - The sort menu orders songs by name, artist, language or date added.
-- **Filters** narrows the list by musical key and by tempo (slow, mid, upbeat, fast).
+- **Filters** narrows the list by musical key and by tempo (slow, mid, upbeat, fast), and under **Has** to songs with tabs, recordings, notes, attachments or stems.
 
 ![Filtering by key and tempo.](library-filters)
 
