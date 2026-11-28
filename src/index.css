@@ -3767,6 +3767,17 @@ input, select, textarea { font: inherit; color: var(--text); }
 .notes-save-status--saved { color: #27ae60; }
 .notes-save-status--error { color: var(--danger); }
 
+.form-save-status {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  width: 1.75rem;
+  height: 1.75rem;
+}
+
+.form-save-status.notes-save-status--idle { color: var(--muted); }
+
 .song-text-notes-overlay {
   position: absolute;
   inset: 0;
@@ -5275,6 +5286,10 @@ input, select, textarea { font: inherit; color: var(--text); }
   justify-content: flex-end;
 }
 .preview-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2xs);
   font-size: var(--text-xs);
   color: var(--accent);
   font-weight: 600;
@@ -5345,14 +5360,6 @@ input, select, textarea { font: inherit; color: var(--text); }
   align-items: center;
   gap: var(--space-xs);
   flex-wrap: wrap;
-}
-
-.toolbar-label {
-  font-size: var(--text-2xs);
-  font-weight: var(--fw-label);
-  letter-spacing: .01em;
-  color: var(--muted);
-  margin-right: var(--space-3xs);
 }
 
 .toolbar-divider { width: 1px; height: 20px; background: var(--border); margin: 0 var(--space-2xs); }

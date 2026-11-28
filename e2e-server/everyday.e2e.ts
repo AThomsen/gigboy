@@ -5,7 +5,7 @@ const chart = (page: Page) => page.locator('.chord-display');
 
 /** The edit page saves by itself. */
 async function autosaved(page: Page) {
-  await expect(page.getByText('Saved', { exact: true })).toBeVisible();
+  await expect(page.getByRole('status', { name: 'Saved', exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'Back to song' }).click();
 }
 
