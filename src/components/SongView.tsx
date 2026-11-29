@@ -14,12 +14,11 @@ import {
   PenLine,
   Trash2,
   Play,
+  CircleFadingPlay,
   Mic,
   Layers,
   Paperclip,
-  AudioLines,
   Metronome,
-  Search,
   History,
   X,
 } from 'lucide-react';
@@ -33,6 +32,8 @@ import SongMetaBadges from './SongMetaBadges';
 import AddToMenu from './AddToMenu';
 import VisualMetronome from './VisualMetronome';
 import VisualTuner from './VisualTuner';
+import TuningFork from './TuningForkIcon';
+import ChordIcon from './ChordIcon';
 import { transposeChord, replaceChordOccurrence } from '../utils/chordParser';
 import type { ChordNotation } from '../utils/chordParser';
 import { useBands } from '../context/BandsContext';
@@ -573,7 +574,7 @@ export default function SongView({ song, accentColor, bandId }: Props) {
                 title="Open in concert mode"
                 aria-label="Open in concert mode"
               >
-                <Play size={14} />
+                <CircleFadingPlay size={15} />
                 <span className="song-toolbar-tool-label">Concert</span>
               </button>
 
@@ -584,7 +585,7 @@ export default function SongView({ song, accentColor, bandId }: Props) {
                 title={showTuner ? 'Hide tuner' : 'Show tuner'}
                 aria-label={showTuner ? 'Hide tuner' : 'Show tuner'}
               >
-                <AudioLines size={14} />
+                <TuningFork size={15} />
                 <span className="song-toolbar-tool-label">Tuner</span>
               </button>
 
@@ -595,7 +596,7 @@ export default function SongView({ song, accentColor, bandId }: Props) {
                 title={showMetronome ? 'Hide metronome' : 'Show metronome'}
                 aria-label={showMetronome ? 'Hide metronome' : 'Show metronome'}
               >
-                <Metronome size={14} />
+                <Metronome size={15} />
                 <span className="song-toolbar-tool-label">Metronome</span>
                 {song.tempo ? (
                   <span
@@ -614,7 +615,7 @@ export default function SongView({ song, accentColor, bandId }: Props) {
                   title={showNotes ? 'Hide notes' : 'Show notes'}
                   aria-label={showNotes ? 'Hide notes' : 'Show notes'}
                 >
-                  <PenLine size={14} />
+                  <PenLine size={15} />
                   <span className="song-toolbar-tool-label">Notes</span>
                 </button>
               )}
@@ -635,7 +636,7 @@ export default function SongView({ song, accentColor, bandId }: Props) {
                   title={showMediaPlayer ? 'Hide playback' : 'Open playback and play'}
                   aria-label={showMediaPlayer ? 'Hide playback' : 'Open playback and play'}
                 >
-                  <Play size={14} />
+                  <Play size={15} />
                   <span className="song-toolbar-tool-label">Playback</span>
                 </button>
               )}
@@ -648,7 +649,7 @@ export default function SongView({ song, accentColor, bandId }: Props) {
                   title={showRecorder ? 'Hide recorder' : 'Show recorder'}
                   aria-label={showRecorder ? 'Hide recorder' : 'Show recorder'}
                 >
-                  <Mic size={14} />
+                  <Mic size={15} />
                   <span className="song-toolbar-tool-label">Recorder</span>
                 </button>
               )}
@@ -661,7 +662,7 @@ export default function SongView({ song, accentColor, bandId }: Props) {
                   title={showStems ? 'Hide stems' : 'Show stems'}
                   aria-label={showStems ? 'Hide stems' : 'Show stems'}
                 >
-                  <Layers size={14} />
+                  <Layers size={15} />
                   <span className="song-toolbar-tool-label">Stems</span>
                 </button>
               )}
@@ -674,7 +675,7 @@ export default function SongView({ song, accentColor, bandId }: Props) {
                   title={showAttachments ? 'Hide attachments' : 'Show attachments'}
                   aria-label={showAttachments ? 'Hide attachments' : 'Show attachments'}
                 >
-                  <Paperclip size={14} />
+                  <Paperclip size={15} />
                   <span className="song-toolbar-tool-label">Attachments</span>
                 </button>
               )}
@@ -686,7 +687,7 @@ export default function SongView({ song, accentColor, bandId }: Props) {
                 title={showChordFinder ? 'Hide chord finder' : 'Show chord finder'}
                 aria-label={showChordFinder ? 'Hide chord finder' : 'Show chord finder'}
               >
-                <Search size={14} />
+                <ChordIcon size={16} className="song-toolbar-chord-icon" />
                 <span className="song-toolbar-tool-label">Chord finder</span>
               </button>
 
@@ -698,7 +699,7 @@ export default function SongView({ song, accentColor, bandId }: Props) {
                   <div className="song-toolbar-tool-card">
                     <div className="song-toolbar-tool-card-header">
                       <span className="song-toolbar-tool-card-title">
-                        <AudioLines size={13} />
+                        <TuningFork size={13} />
                         Tuner
                       </span>
                       <button className="floating-tool-close" onClick={() => setShowTuner(false)} aria-label="Close tuner"><X size={14} /></button>
@@ -849,7 +850,7 @@ export default function SongView({ song, accentColor, bandId }: Props) {
                   <div className="song-toolbar-tool-card song-toolbar-tool-card--chord-finder">
                     <div className="song-toolbar-tool-card-header">
                       <span className="song-toolbar-tool-card-title">
-                        <Search size={13} />
+                        <ChordIcon size={13} />
                         Chord finder
                       </span>
                       <button className="floating-tool-close" onClick={() => setShowChordFinder(false)} aria-label="Close chord finder"><X size={14} /></button>

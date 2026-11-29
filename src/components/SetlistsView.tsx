@@ -1,6 +1,6 @@
 import { Fragment, useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { ArrowUpDown, ChevronUp, ChevronDown, Trash2, Music, Plus, Search, X, PenLine, Play, Printer, FileText, ListMusic } from 'lucide-react';
+import { ArrowUpDown, ChevronUp, ChevronDown, Trash2, Music, Plus, Search, X, PenLine, CircleFadingPlay, Printer, FileText, ListMusic } from 'lucide-react';
 import type { ReactNode } from 'react';
 import type { Song, SongList } from '../types';
 import { useBands } from '../context/BandsContext';
@@ -453,7 +453,7 @@ export default function SetlistsView({
                 to={effectiveConcertRoute}
                 title={`Start concert for ${setlistName}`}
               >
-                <Play size={14} fill="currentColor" />
+                <CircleFadingPlay size={14} />
               </Link>
             ) : (
               <button
@@ -462,7 +462,7 @@ export default function SetlistsView({
                 disabled
                 title="Add songs to enable concert mode"
               >
-                <Play size={14} fill="currentColor" />
+                <CircleFadingPlay size={14} />
               </button>
             )}
             {songs.length > 0 && (
