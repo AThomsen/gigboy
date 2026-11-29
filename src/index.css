@@ -2781,6 +2781,13 @@ input, select, textarea { font: inherit; color: var(--text); }
   transition: background .15s, color .15s, border-color .15s;
 }
 
+/* The chord icon is narrow and left-heavy (noteheads left of the stem), so it reads
+   small and off-centre beside the square Lucide icons: draw it larger, nudged right. */
+.song-toolbar-chord-icon {
+  position: relative;
+  left: 2px;
+}
+
 .song-toolbar-tool-btn--has-content::after {
   content: '';
   display: inline-block;
@@ -14415,8 +14422,13 @@ input.stageplot-legend-number:focus {
   }
 
   .song-toolbar-row--tool-switches .song-toolbar-tool-btn > svg {
-    width: 18px;
-    height: 18px;
+    width: 19px;
+    height: 19px;
+  }
+
+  .song-toolbar-row--tool-switches .song-toolbar-tool-btn > svg.song-toolbar-chord-icon {
+    width: 20px;
+    height: 20px;
   }
 
   /* The rows (and the dividers between them) span the full width; the action icons are
