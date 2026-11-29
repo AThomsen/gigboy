@@ -313,10 +313,15 @@ export class StemPlayer {
     if (!ctx || !this.node || this.playing || this.lanes.size === 0) return;
     setAudioSessionType('playback');
     if (ctx.state !== 'running') void ctx.resume().catch(() => {});
-    if (!this.loop && this.positionSamples >= this.totalSamples) this.setLocalPosition(0);
+    // At the end, the mixer rewinds to the start on 'play'. Ask for the start here rather than
+    // after its next report: that report never comes while the context is suspended (iOS
+    // suspends it in the background), and the song's start was dropped when it ended.
+    const restart = !this.loop && this.positionSamples >= this.totalSamples;
+    if (restart) this.setLocalPosition(0);
     this.playing = true;
     this.send({ type: 'play' });
     this.callbacks.onPlayingChange?.(true);
+    if (restart) this.refill();
     this.tick();
   }
 

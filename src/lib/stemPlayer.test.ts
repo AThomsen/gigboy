@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { MixerCommand } from './stems/stemMixer.worklet';
+import type { MixerCommand, MixerReport } from './stems/stemMixer.worklet';
 
 const fake = vi.hoisted(() => ({
   decodes: [] as Array<{ stemId: string; from: number; count: number; resolve: (c: Float32Array[]) => void; reject: (e: Error) => void }>,
@@ -174,6 +174,32 @@ describe('StemPlayer coordinator', () => {
     await flush();
     expect(sent('chunk').map((c) => c.index)).toEqual([0]);
     expect(fake.decodes.some((d) => d.from === 9 * chunk)).toBe(true);
+    player.dispose();
+  });
+
+  it('decodes the start again when restarting a song that played to the end, without waiting for the mixer', async () => {
+    fake.infos = { a: { sampleRate: 44100, channels: 2, totalSamples: chunk * 10, format: 'mp3' } };
+    const player = new StemPlayer();
+    await player.load([{ id: 'a', url: '/a' }]);
+    for (const d of fake.decodes.splice(0)) d.resolve([new Float32Array(chunk), new Float32Array(chunk)]);
+    await flush();
+    player.play();
+    // The mixer reaches the end: only the last chunk is kept, the start is dropped.
+    const report = (r: Partial<MixerReport>) =>
+      (fake.port as { onmessage: (e: { data: MixerReport }) => void }).onmessage({
+        data: { type: 'state', position: 0, time: 0, playing: true, underrun: false, ended: false, ...r },
+      });
+    report({ position: chunk * 10, playing: false, ended: true });
+    for (const d of fake.decodes.splice(0)) d.resolve([new Float32Array(chunk), new Float32Array(chunk)]);
+    await flush();
+    expect(player.isPlaying).toBe(false);
+    expect(sent('drop').map((d) => d.index)).toContain(0);
+    fake.decodes.length = 0;
+
+    // Restart. The mixer may not answer (iOS suspends it in the background), so the player must
+    // ask for the start itself.
+    player.play();
+    expect(fake.decodes.map((d) => d.from)).toEqual([0, chunk]);
     player.dispose();
   });
 
