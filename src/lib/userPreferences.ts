@@ -19,6 +19,8 @@ export interface UserPreferences {
   concertTapToNavigate?: boolean;
   /** Whether concert mode shows the Previous / Next buttons at the bottom. Default on. */
   concertShowNavButtons?: boolean;
+  /** Whether the song page shows the Capo control. Off = no personal capo. Default on. */
+  showCapo?: boolean;
 }
 
 export const DEFAULT_CHORD_DIAGRAM: ChordDiagramChoice = 'guitar';
@@ -34,6 +36,14 @@ export const CHORD_NAME_OPTIONS: { value: ChordNameChoice; label: string; descri
   { value: 'anglo', label: 'C D E', description: 'Letter names' },
   { value: 'spanish', label: 'Do Re Mi', description: 'Solfège' },
 ];
+
+/**
+ * Whether the member uses their own capo. When off, the Capo control is hidden and any capo
+ * they saved is ignored, so the chords follow the default for their instrument.
+ */
+export function showCapoPreference(prefs: UserPreferences | undefined): boolean {
+  return prefs?.showCapo !== false;
+}
 
 /** How to write chord names for these preferences. */
 export function chordNotationPreference(prefs: UserPreferences | undefined): ChordNameChoice {

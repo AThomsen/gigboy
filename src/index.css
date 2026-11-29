@@ -2496,8 +2496,6 @@ input, select, textarea { font: inherit; color: var(--text); }
   transition: background .15s;
 }
 .transpose-btn:hover { background: var(--chord-bg); }
-.transpose-btn--reset { color: var(--muted); opacity: .7; }
-.transpose-btn--reset:hover { color: var(--danger); background: #fde8e8; opacity: 1; }
 .transpose-label { font-size: var(--text-xs); color: var(--muted); min-width: 72px; text-align: center; }
 .transpose-scope-tag { color: var(--accent); font-weight: 600; }
 
@@ -2956,13 +2954,13 @@ input, select, textarea { font: inherit; color: var(--text); }
   pointer-events: none;
 }
 
-.song-view-header .song-toolbar-row--controls .transpose-btn--reset,
-.song-view-header .song-toolbar-row--controls .transpose-btn--reset:hover {
-  color: rgb(249,237,237);
-  color: color-mix(in srgb, #fff 92%, var(--danger-strong));
-  border-color: color-mix(in srgb, var(--danger-strong) 45%, var(--song-item-border));
-  background: rgb(135,25,25);
-  background: color-mix(in srgb, var(--danger-strong) 70%, #111);
+/* The transpose key doubles as its reset: clickable while the song is transposed. */
+.song-view-header .song-toolbar-row--controls .song-toolbar-setting-label--reset:not(:disabled) {
+  pointer-events: auto;
+  cursor: pointer;
+}
+.song-view-header .song-toolbar-row--controls .song-toolbar-setting-label--reset:disabled {
+  opacity: 1;
 }
 
 .concert-tool-row .transpose-control {

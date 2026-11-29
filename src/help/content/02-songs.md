@@ -47,14 +47,14 @@ Press the guitar button at the top of the Library, or **Ultimate Guitar** above 
 
 The song page has three parts:
 
-- **Settings** — change how *you* see the song. These choices stick to the song for you, and each bandmate keeps their own, so the horn player can read in E♭ without touching anyone else's chart.
+- **Settings** — the key the band plays the song in, and the capo you play it with. Hover over either to see whether it's shared or just yours.
 - **Tools** — [concert mode, tuner, metronome, notes, recorder and more](/help/practice-tools).
 - **Actions** — add to a list, update from a file, download, history, edit and delete.
 
 ### Transpose, capo and chord names
 
-- The **Key** arrows move every chord up or down a semitone. The key in the middle shows where you are. This is your own setting: it's remembered for you, on every device, and doesn't change what the rest of the band sees.
-- **Capo** shows the chords you play with a capo on that fret.
+- The **transpose** arrows move the song up or down a semitone **for the whole band**: everyone's chords move with it. The middle shows the song's key and the key it's played in, like **G → A** (or **+2 semitones** if the song has no key); tap it to go back to the original key. Only band editors can change it; a viewer's arrows only change their own screen.
+- **Capo** is **yours**: the fret you put your capo on. The chords follow it, so you see the shapes you play. A song can be written for a capo (see [Writing a song](#writing-a-song)). If you play guitar or ukulele (your **Chord diagrams** preference), you start on that capo and see the chords as written; everyone else starts with no capo and sees the chords as they sound. For a song in A written for capo 2 as G C D, the guitarist sees G C D and the pianist A D E. Change your capo and it's remembered for you on that song. Don't use a capo? Hide the control under **Songs → Capo** in your [preferences](/help/account-and-data#preferences).
 - Tapping a chord shows its diagram for your instrument: guitar, ukulele or piano. Pick yours, or none, under **Songs → Chord diagrams** in your [preferences](/help/account-and-data#preferences).
 - Chords are written as letters (C D E) or in solfège (Do Re Mi), as you choose under **Songs → Chord names** in your [preferences](/help/account-and-data#preferences).
 
@@ -66,7 +66,9 @@ Press the pencil next to the title, or **Edit** on the song page.
 
 Fill in the title, artist, language, key, BPM, time signature, duration and tags. Add a YouTube or Spotify link to get a small player in the song's toolbar.
 
-The **− / +** buttons next to the key set the band's transpose for the song: everyone sees it in that key unless they've set their own transpose on the song page. The chart itself isn't changed.
+The **− / +** buttons next to the key set the band's transpose for the song, the same as the arrows on the song page. The chart itself isn't changed.
+
+**Capo** says which capo the chords are written for. Charts from guitar sites with a capo are usually written in the shapes you play with it on, and an import fills this in. Leave it at **None** if the chords are written as they sound.
 
 ![The ChordPro editor.](song-edit-lyrics)
 

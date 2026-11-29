@@ -3,7 +3,7 @@ import { ArrowLeft } from 'lucide-react';
 import ConcertModeView from '../components/ConcertModeView';
 import { useSongBand } from '../hooks/useSongBand';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
-import { useBandTransposePrefs } from '../hooks/useBandTransposePrefs';
+import { useBandCapoPrefs } from '../hooks/useBandCapoPrefs';
 
 type SongPageState = {
   backTo?: string;
@@ -21,7 +21,7 @@ export default function SongConcertPage() {
 
   const backRoute = pageState?.backTo ?? (id ? `/songs/${id}` : '/');
 
-  const transposeBySongId = useBandTransposePrefs(bandId);
+  const capoBySongId = useBandCapoPrefs(bandId);
 
   useDocumentTitle(song ? `${song.title} — Concert Mode` : 'Concert Mode');
 
@@ -49,7 +49,7 @@ export default function SongConcertPage() {
       backRoute={backRoute}
       bandId={bandId}
       canUseMetronome={canUseMetronome}
-      transposeBySongId={transposeBySongId}
+      capoBySongId={capoBySongId}
     />
   );
 }

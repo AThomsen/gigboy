@@ -14,10 +14,10 @@ Concert mode is a clean performance view for the stage. It shows one song at a t
 
 ## What's on screen
 
-- **Header** — the song's place in the setlist (1/4), its title and artist, the capo if there is one, and your setlist note for the song.
+- **Header** — the song's place in the setlist (1/4), its title and artist, your capo if you use one, and your setlist note for the song.
 - **The chart** — chords above the lyrics. Tap a chord to see its diagram, and tap again to dismiss it. Tabs and strumming patterns can be played right there too. A song with a [PDF sheet](/help/songs#pdf-sheets) shows its pages instead: with pages, each PDF page is fitted whole to the screen; when scrolling, it's as wide as the screen.
 - **Your notes** — the notes you've typed on the song (see Notes in Practice tools) are shown on the chart. Only your own notes are shown, and they can't be edited here.
-- **Next song cue** — in a setlist, the end of each song (its last page, or the bottom when scrolling) shows a small cue with the next song, its key and capo, and its setlist note. Tap it to go straight to that song.
+- **Next song cue** — in a setlist, the end of each song (its last page, or the bottom when scrolling) shows a small cue with the next song, the key the band plays it in, your capo, and its setlist note. Tap it to go straight to that song.
 - **Previous / Next** buttons at the bottom, with the **− A / + A** text-size buttons between them. You can hide Previous and Next under Preferences on your profile page.
 
 ## Moving between pages and songs
@@ -96,7 +96,7 @@ Press the list button to open the **Setlist Songs** panel and jump straight to a
 When you are playing a setlist, the cog also shows **Solo / Follow / Lead**:
 
 - **Solo** — you navigate on your own.
-- **Lead** — your navigation drives everyone else: song, page and transposition.
+- **Lead** — your navigation drives everyone else: song, page and transposition. Each player keeps their own capo.
 - **Follow** — your screen follows whoever is leading.
 
 One person (the singer, say) picks **Lead** and everyone else picks **Follow**. The panel shows who is currently leading.

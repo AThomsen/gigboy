@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
-import { loadBandTransposePrefs } from '../lib/songMemberPrefs';
+import { loadBandCapoPrefs } from '../lib/songMemberPrefs';
 
 /**
- * The current user's personal transpose overrides for every song in a band, keyed by
- * song id. Loaded once per band; empty object until it resolves (and on failure).
+ * The capo the current user chose for each song in a band, keyed by song id (songs without
+ * a choice are left out). Loaded once per band; empty object until it resolves (and on failure).
  */
-export function useBandTransposePrefs(bandId: string | null | undefined): Record<string, number> {
+export function useBandCapoPrefs(bandId: string | null | undefined): Record<string, number> {
   const [prefs, setPrefs] = useState<Record<string, number>>({});
 
   useEffect(() => {
@@ -14,7 +14,7 @@ export function useBandTransposePrefs(bandId: string | null | undefined): Record
       return;
     }
     let cancelled = false;
-    loadBandTransposePrefs(bandId)
+    loadBandCapoPrefs(bandId)
       .then((value) => {
         if (!cancelled) setPrefs(value);
       })

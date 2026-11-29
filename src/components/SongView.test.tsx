@@ -14,6 +14,10 @@ const mocks = vi.hoisted(() => ({
   toastSuccess: vi.fn(),
   toastError: vi.fn(),
   bands: [] as Array<{ id: string; memberRoles?: Record<string, string> }>,
+  loadMyCapo: vi.fn(async (): Promise<number | null> => null),
+  saveMyCapo: vi.fn(async (_b: string, _s: string, value: number) => value),
+  clearMyCapo: vi.fn(async () => {}),
+  user: { id: 'user-1' } as { id: string; preferences?: { chordDiagramInstrument?: string; showCapo?: boolean } },
   stems: [] as Array<{ id: string; name: string; downloadUrl: string; durationMs: number; sizeBytes: number; mimeType: string; sortOrder: number; createdAt: string; waveformBars?: number[] }>,
 }));
 
@@ -42,7 +46,7 @@ vi.mock('../context/BandsContext', () => ({
 
 vi.mock('../context/AuthContext', () => ({
   useAuth: () => ({
-    user: { id: 'user-1' },
+    user: mocks.user,
   }),
 }));
 
@@ -120,12 +124,18 @@ vi.mock('../utils/anchoredToast', () => {
   return { default: toast };
 });
 
+vi.mock('../lib/songMemberPrefs', () => ({
+  loadMyCapo: mocks.loadMyCapo,
+  saveMyCapo: mocks.saveMyCapo,
+  clearMyCapo: mocks.clearMyCapo,
+}));
+
 vi.mock('../utils/songMedia', () => ({
   parseSongMedia: () => null,
 }));
 
 vi.mock('./ChordDisplay', () => ({
-  default: () => <div data-testid="chord-display" />,
+  default: ({ transpose }: { transpose: number }) => <div data-testid="chord-display" data-transpose={transpose} />,
 }));
 
 vi.mock('./ChordDiagram', () => ({
@@ -207,6 +217,122 @@ describe('SongView actions', () => {
       expect(mocks.removeSongFromBandLibrary).toHaveBeenCalledWith('band-1', 'song-1');
     });
     expect(mocks.navigate).toHaveBeenCalledWith('/bands/band-1/library', { state });
+  });
+
+  describe('transpose and capo', () => {
+    // How far the chart moves the written chords for this member.
+    const chartShift = () => Number(screen.getByTestId('chord-display').getAttribute('data-transpose'));
+    const transposeLabel = () => screen.getByTitle(/^Transpose/).textContent;
+
+    beforeEach(() => {
+      mocks.loadMyCapo.mockClear();
+      mocks.saveMyCapo.mockClear();
+      mocks.clearMyCapo.mockClear();
+      mocks.user = { id: 'user-1' };
+    });
+
+    it("shows the band's transpose as original key → played key", () => {
+      render(<SongView song={{ ...baseSong, key: 'G', preferredTranspose: 2 }} bandId="band-1" />);
+      expect(transposeLabel()).toBe('G → A');
+      expect(chartShift()).toBe(2);
+    });
+
+    it('saves the transpose on the song for the whole band', async () => {
+      mocks.updateBandSong.mockResolvedValue(null);
+      render(<SongView song={{ ...baseSong, key: 'G' }} bandId="band-1" />);
+      expect(transposeLabel()).toBe('G');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Transpose up' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Transpose up' }));
+
+      expect(transposeLabel()).toBe('G → A');
+      await waitFor(
+        () => expect(mocks.updateBandSong).toHaveBeenCalledWith('band-1', expect.objectContaining({ preferredTranspose: 2 })),
+        { timeout: 2000 },
+      );
+      expect(mocks.updateBandSong).toHaveBeenCalledTimes(1);
+    });
+
+    it('resets to the original key for the whole band', async () => {
+      mocks.updateBandSong.mockResolvedValue(null);
+      render(<SongView song={{ ...baseSong, key: 'G', preferredTranspose: 2 }} bandId="band-1" />);
+
+      fireEvent.click(screen.getByRole('button', { name: 'G → A, reset to original key' }));
+
+      expect(transposeLabel()).toBe('G');
+      await waitFor(
+        () => expect(mocks.updateBandSong).toHaveBeenCalledWith('band-1', expect.objectContaining({ preferredTranspose: undefined })),
+        { timeout: 2000 },
+      );
+    });
+
+    it('shows just the key when not transposed, and stops at 11 semitones', () => {
+      render(<SongView song={{ ...baseSong, key: 'C', preferredTranspose: 10 }} bandId="band-1" />);
+      const up = screen.getByRole('button', { name: 'Transpose up' }) as HTMLButtonElement;
+      fireEvent.click(up);
+      expect(transposeLabel()).toBe('C → B');
+      expect(up.disabled).toBe(true);
+      // The key itself is the reset, so there is no separate reset button.
+      expect(screen.queryByRole('button', { name: 'Reset to original key' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'C → B, reset to original key' }));
+      expect(transposeLabel()).toBe('C');
+      expect((screen.getByRole('button', { name: 'C' }) as HTMLButtonElement).disabled).toBe(true);
+    });
+
+    it("doesn't save a viewer's transpose", async () => {
+      mocks.bands = [{ id: 'band-1', memberRoles: { 'user-1': 'viewer' } }];
+      render(<SongView song={{ ...baseSong, key: 'G' }} bandId="band-1" />);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Transpose up' }));
+
+      expect(transposeLabel()).toBe('G → G#');
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      expect(mocks.updateBandSong).not.toHaveBeenCalled();
+    });
+
+    it("shows a guitarist the chart's shapes on the song's capo", () => {
+      render(<SongView song={{ ...baseSong, key: 'A', capo: 2 }} bandId="band-1" />);
+      expect(screen.getByText('Capo 2')).toBeTruthy();
+      expect(chartShift()).toBe(0);
+    });
+
+    it('shows a pianist the sounding chords, without a capo', () => {
+      mocks.user = { id: 'user-1', preferences: { chordDiagramInstrument: 'piano' } };
+      render(<SongView song={{ ...baseSong, key: 'A', capo: 2 }} bandId="band-1" />);
+      expect(screen.getByText('No capo')).toBeTruthy();
+      expect(chartShift()).toBe(2);
+    });
+
+    it("saves a member's own capo, and clears it when back at the default", async () => {
+      render(<SongView song={{ ...baseSong, key: 'A', capo: 2 }} bandId="band-1" />);
+
+      fireEvent.click(screen.getByRole('button', { name: 'Increase capo' }));
+      expect(screen.getByText('Capo 3')).toBeTruthy();
+      expect(chartShift()).toBe(-1);
+      await waitFor(() => expect(mocks.saveMyCapo).toHaveBeenCalledWith('band-1', 'song-1', 3));
+
+      fireEvent.click(screen.getByRole('button', { name: 'Decrease capo' }));
+      await waitFor(() => expect(mocks.clearMyCapo).toHaveBeenCalledWith('band-1', 'song-1'));
+      expect(mocks.updateBandSong).not.toHaveBeenCalled();
+    });
+
+    it('hides the capo when turned off in preferences, ignoring a saved one', async () => {
+      mocks.user = { id: 'user-1', preferences: { chordDiagramInstrument: 'piano', showCapo: false } };
+      mocks.loadMyCapo.mockResolvedValue(4);
+      render(<SongView song={{ ...baseSong, key: 'A', capo: 2 }} bandId="band-1" />);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(screen.queryByRole('button', { name: 'Increase capo' })).toBeNull();
+      expect(mocks.loadMyCapo).not.toHaveBeenCalled();
+      expect(chartShift()).toBe(2); // the sounding chords, as for any pianist
+      mocks.loadMyCapo.mockResolvedValue(null);
+    });
+
+    it("uses the member's saved capo", async () => {
+      mocks.loadMyCapo.mockResolvedValueOnce(0);
+      render(<SongView song={{ ...baseSong, key: 'A', capo: 2 }} bandId="band-1" />);
+      await screen.findByText('No capo');
+      expect(chartShift()).toBe(2);
+    });
   });
 
   it('renames band song through band updater', async () => {

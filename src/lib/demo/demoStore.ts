@@ -114,8 +114,10 @@ interface DemoState {
   /** Song stems, keyed by song id. Object-URL backed, so they only last for the session. */
   stems: Record<string, SongStem[]>;
   handNotes: Record<string, LyricNoteDocument[]>;
-  /** Per-song personal transpose override for the demo user, keyed by song id. */
+  /** Old per-song personal transposes (no longer read; kept so saved demo state loads). */
   songTranspose: Record<string, number>;
+  /** Per-song personal capo for the demo user, keyed by song id (absent = default). */
+  songCapo?: Record<string, number>;
   /** Per-band chord voicing overrides. */
   chordVoicings: Array<{ instrument: 'guitar' | 'ukulele'; chordName: string; frets: number[] }>;
   /** Append-only song edit history, keyed by song id (newest last). */
@@ -1344,31 +1346,31 @@ export function deleteRecordingComment(recordingId: string, commentId: string): 
   persist();
 }
 
-// ---- Per-member transpose ----
+// ---- Per-member capo ----
 
-export function getSongTranspose(bandId: string, songId: string): number | null {
+export function getSongCapo(bandId: string, songId: string): number | null {
   assertBand(bandId);
-  const value = state.songTranspose?.[songId];
+  const value = state.songCapo?.[songId];
   return typeof value === 'number' ? value : null;
 }
 
-export function setSongTranspose(bandId: string, songId: string, transpose: number): number {
+export function setSongCapo(bandId: string, songId: string, capo: number): number {
   assertBand(bandId);
-  if (!state.songTranspose) state.songTranspose = {};
-  state.songTranspose[songId] = transpose;
+  if (!state.songCapo) state.songCapo = {};
+  state.songCapo[songId] = capo;
   persist();
-  return transpose;
+  return capo;
 }
 
-export function clearSongTranspose(bandId: string, songId: string): void {
+export function clearSongCapo(bandId: string, songId: string): void {
   assertBand(bandId);
-  if (state.songTranspose) delete state.songTranspose[songId];
+  if (state.songCapo) delete state.songCapo[songId];
   persist();
 }
 
-export function listBandTransposePrefs(bandId: string): Record<string, number> {
+export function listBandCapoPrefs(bandId: string): Record<string, number> {
   assertBand(bandId);
-  return { ...(state.songTranspose ?? {}) };
+  return { ...(state.songCapo ?? {}) };
 }
 
 // ---- Band scroll time ----

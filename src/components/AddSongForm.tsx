@@ -74,8 +74,10 @@ type SongFormValues = {
   language: string;
   tags: string;
   key: string;
-  /** The band's default transpose (`preferredTranspose`); members can override it for themselves. */
+  /** The band's transpose (`preferredTranspose`): the key the band plays the song in. */
   transpose: number;
+  /** The capo the chords are written for (`capo`); 0 = written as they sound. */
+  capo: number;
   tempo: string;
   timeSignature: string;
   date: string;
@@ -107,6 +109,7 @@ export default function AddSongForm({
   const [tags, setTags] = useState((initialSong?.tags ?? []).join(', '));
   const [key, setKey] = useState(initialSong?.key ?? '');
   const [transpose, setTranspose] = useState(initialSong?.preferredTranspose ?? 0);
+  const [capo, setCapo] = useState(initialSong?.capo ?? 0);
   // Keys are free text; anything the library's key filter can't read is flagged. For the
   // transpose hint, a plainly written key (Bb, F#m) is kept as typed, others normalized.
   const normalizedKey = normalizeKey(key);
@@ -142,8 +145,6 @@ const [tempo, setTempo] = useState(initialSong?.tempo !== undefined ? String(ini
   const titleInputRef = useRef<HTMLInputElement>(null);
   const ultimateGuitarSearch = useUltimateGuitarSearch();
   const [showUltimateGuitar, setShowUltimateGuitar] = useState(openUltimateGuitarOnMount);
-  // The form has no capo field; an import's capo is carried into the saved song.
-  const [importedCapo, setImportedCapo] = useState<number | undefined>(undefined);
   const autosaveTimerRef = useRef<number | null>(null);
   const saveGenerationRef = useRef(0);
   const tabBlocks = useMemo(() => extractTabBlocks(chordpro), [chordpro]);
@@ -186,6 +187,7 @@ const [tempo, setTempo] = useState(initialSong?.tempo !== undefined ? String(ini
     tags: initialTags,
     key: initialSong?.key ?? '',
     transpose: initialSong?.preferredTranspose ?? 0,
+    capo: initialSong?.capo ?? 0,
     tempo: initialSong?.tempo !== undefined ? String(initialSong.tempo) : '',
     timeSignature: initialSong?.timeSignature ?? '',
     date: initialSong?.date ?? '',
@@ -201,6 +203,7 @@ const [tempo, setTempo] = useState(initialSong?.tempo !== undefined ? String(ini
     initialTags,
     initialSong?.key,
     initialSong?.preferredTranspose,
+    initialSong?.capo,
     initialSong?.tempo,
     initialSong?.timeSignature,
     initialSong?.date,
@@ -224,6 +227,7 @@ const [tempo, setTempo] = useState(initialSong?.tempo !== undefined ? String(ini
     tags,
     key,
     transpose,
+    capo,
     tempo,
     timeSignature,
     date,
@@ -239,6 +243,7 @@ const [tempo, setTempo] = useState(initialSong?.tempo !== undefined ? String(ini
     tags,
     key,
     transpose,
+    capo,
     tempo,
     timeSignature,
     date,
@@ -319,8 +324,8 @@ const [tempo, setTempo] = useState(initialSong?.tempo !== undefined ? String(ini
       tags: values.tags.split(',').map((t) => t.trim()).filter(Boolean),
       key: values.key.trim() || undefined,
       preferredTranspose: values.transpose || undefined,
-      // Not edited here, but the save replaces the whole song, so carry them over.
-      capo: importedCapo ?? initialSong?.capo,
+      capo: values.capo || undefined,
+      // Not edited here, but the save replaces the whole song, so carry it over.
       secondaryLanguages: initialSong?.secondaryLanguages,
       tempo: values.tempo && !Number.isNaN(parseInt(values.tempo, 10)) ? parseInt(values.tempo, 10) : undefined,
       timeSignature: values.timeSignature.trim() || undefined,
@@ -330,7 +335,7 @@ const [tempo, setTempo] = useState(initialSong?.tempo !== undefined ? String(ini
       createdAt: initialSong?.createdAt ?? new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     };
-  }, [initialSong?.id, initialSong?.createdAt, initialSong?.capo, initialSong?.secondaryLanguages, importedCapo]);
+  }, [initialSong?.id, initialSong?.createdAt, initialSong?.secondaryLanguages]);
 
   function applyParsedSong(rawText: string, source: 'manual' | 'paste') {
     const parsed = parsePastedSong(rawText);
@@ -385,7 +390,7 @@ const [tempo, setTempo] = useState(initialSong?.tempo !== undefined ? String(ini
       setTranspose(imported.preferredTranspose ?? 0);
       setTempo(typeof imported.tempo === 'number' ? String(imported.tempo) : '');
       setTimeSignature(imported.timeSignature ?? '');
-      if (imported.capo !== undefined) setImportedCapo(imported.capo);
+      if (imported.capo !== undefined) setCapo(imported.capo);
       setChordpro(imported.chordpro);
       setParseWarnings(imported.warnings);
       setDetectedSource(imported.detectedSource ?? null);
@@ -415,7 +420,7 @@ const [tempo, setTempo] = useState(initialSong?.tempo !== undefined ? String(ini
     setTitle(tab.title || draft.title);
     setArtist(tab.artist || draft.artist || '');
     setKey(tab.key ?? draft.key ?? '');
-    setImportedCapo(tab.capo ?? draft.capo ?? undefined);
+    setCapo(tab.capo ?? draft.capo ?? 0);
     if (typeof draft.tempo === 'number') setTempo(String(draft.tempo));
     setChordpro(draft.chordpro);
     setParseWarnings(draft.warnings);
@@ -477,6 +482,7 @@ const [tempo, setTempo] = useState(initialSong?.tempo !== undefined ? String(ini
     setTags(values.tags);
     setKey(values.key);
     setTranspose(values.transpose);
+    setCapo(values.capo);
     setTempo(values.tempo);
     setTimeSignature(values.timeSignature);
     setDate(values.date);
@@ -835,7 +841,38 @@ const [tempo, setTempo] = useState(initialSong?.tempo !== undefined ? String(ini
                   )}
                   {transpose !== 0 && (
                     <p className="form-hint">
-                      The band sees it {hintKey ? `in ${transposeChord(hintKey, transpose)}` : `${transpose > 0 ? 'up' : 'down'} ${Math.abs(transpose)} semitone${Math.abs(transpose) === 1 ? '' : 's'}`}, unless they've set their own transpose.
+                      The band plays it {hintKey ? `in ${transposeChord(hintKey, transpose)}` : `${transpose > 0 ? 'up' : 'down'} ${Math.abs(transpose)} semitone${Math.abs(transpose) === 1 ? '' : 's'}`}.
+                    </p>
+                  )}
+                </div>
+                <div className="form-field">
+                  <label>Capo</label>
+                  <div className="key-transpose">
+                    <Button
+                      iconOnly
+                      size="sm"
+                      variant="ghost"
+                      icon={<Minus size={14} />}
+                      aria-label="Capo down"
+                      disabled={capo <= 0}
+                      onClick={() => setCapo((c) => c - 1)}
+                    />
+                    <span className="key-transpose-value" aria-live="polite">
+                      {capo === 0 ? 'None' : capo}
+                    </span>
+                    <Button
+                      iconOnly
+                      size="sm"
+                      variant="ghost"
+                      icon={<Plus size={14} />}
+                      aria-label="Capo up"
+                      disabled={capo >= 12}
+                      onClick={() => setCapo((c) => c + 1)}
+                    />
+                  </div>
+                  {capo > 0 && (
+                    <p className="form-hint">
+                      The chords are written for capo {capo}. Guitarists see them as written; everyone else sees the chords as they sound{hintKey ? `, in ${transposeChord(hintKey, transpose)}` : ''}.
                     </p>
                   )}
                 </div>

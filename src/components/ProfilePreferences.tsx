@@ -9,6 +9,7 @@ import {
   DEFAULT_DOWNBEAT_COLOR,
   DOWNBEAT_COLOR_OPTIONS,
   chordNotationPreference,
+  showCapoPreference,
   type DownbeatColor,
   type UserPreferences,
 } from '../lib/userPreferences';
@@ -23,6 +24,7 @@ export default function ProfilePreferences() {
   const prefs: UserPreferences = user?.preferences ?? {};
   const chordDiagram = prefs.chordDiagramInstrument ?? DEFAULT_CHORD_DIAGRAM;
   const chordNotation = chordNotationPreference(prefs);
+  const showCapo = showCapoPreference(prefs);
   const downbeatColor = prefs.concertDownbeatColor ?? DEFAULT_DOWNBEAT_COLOR;
   const tapToNavigate = prefs.concertTapToNavigate !== false;
   const showNavButtons = prefs.concertShowNavButtons !== false;
@@ -94,6 +96,24 @@ export default function ProfilePreferences() {
               </button>
             ))}
           </div>
+        </div>
+        <div className="profile-pref-row">
+          <div className="profile-pref-label" id="pref-show-capo-label">
+            Capo
+            <span className="profile-settings-muted">
+              Show the Capo control on the song page, to set the fret you put your capo on: the chords then show the shapes you play. Turn off if you don't use a capo.
+            </span>
+          </div>
+          <label className="toggle-label">
+            <input
+              type="checkbox"
+              checked={showCapo}
+              disabled={saving}
+              aria-labelledby="pref-show-capo-label"
+              onChange={(e) => { void save({ showCapo: e.target.checked }); }}
+            />
+            {showCapo ? 'On' : 'Off'}
+          </label>
         </div>
       </div>
 

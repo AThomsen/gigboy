@@ -4,7 +4,6 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import {
   ChevronUp,
   ChevronDown,
-  RotateCcw,
   ListPlus,
   Wrench,
   SlidersHorizontal,
@@ -26,7 +25,7 @@ import toast from '../utils/anchoredToast';
 import type { Song, LyricTextNote } from '../types';
 import ChordDisplay, { type ChordOccurrence } from './ChordDisplay';
 import ChordDiagram, { type DiagramInstrument } from './ChordDiagram';
-import { chordDiagramInstrument, chordNotationPreference } from '../lib/userPreferences';
+import { chordDiagramInstrument, chordNotationPreference, showCapoPreference } from '../lib/userPreferences';
 import LanguageBadge from './LanguageBadge';
 import SongMetaBadges from './SongMetaBadges';
 import AddToMenu from './AddToMenu';
@@ -42,7 +41,8 @@ import { useSongHandNotes } from '../hooks/useSongHandNotes';
 import { useSongRecordings } from '../hooks/useSongRecordings';
 import { useSongStems } from '../hooks/useSongStems';
 import { useSongAttachments } from '../hooks/useSongAttachments';
-import { useSongTranspose } from '../hooks/useSongTranspose';
+import { useSongCapo } from '../hooks/useSongCapo';
+import { chartOffset, defaultCapo, memberCapo } from '../lib/capo';
 import { useBandChordVoicings } from '../hooks/useBandChordVoicings';
 import SongHistoryPanel from './SongHistoryPanel';
 import { buildSongSurfaceStyle } from '../utils/songColorStyles';
@@ -121,12 +121,12 @@ export default function SongView({ song, accentColor, bandId }: Props) {
   const band = availableBands.find((b) => b.id === bandId) ?? null;
   const canEditBand = !user || !band ? true : band.memberRoles?.[user.id] !== 'viewer';
 
-  const {
-    myTranspose,
-    seed: transposeSeed,
-    pinForMe: pinTransposeForMe,
-    clearMine: clearMyTransposePref,
-  } = useSongTranspose({ bandId, songId: song.id, bandDefault: song.preferredTranspose });
+  // Capo is personal: the chords shown are the written ones moved by the band's transpose
+  // and the difference between the song's capo and this member's (src/lib/capo.ts).
+  // With the Capo control turned off in preferences, a capo saved earlier is ignored too.
+  const showCapo = showCapoPreference(user?.preferences);
+  const { chosen: chosenCapo, choose: chooseCapo } = useSongCapo(bandId, song.id, Boolean(user) && showCapo);
+  const capo = memberCapo(song.capo, showCapo ? chosenCapo : null, chordInstrument);
 
   const chordVoicings = useBandChordVoicings(bandId, canEditBand);
 
@@ -242,30 +242,51 @@ export default function SongView({ song, accentColor, bandId }: Props) {
     setShowHistory(false);
   }, [song.id]);
 
-  // Set while the member is working the +/- controls, so the auto-save effect below only
-  // persists deliberate adjustments and never the initial seed.
+  // Set while the member is working the +/- controls, so the save below only persists
+  // deliberate adjustments, and a save arriving from elsewhere doesn't yank them mid-tap.
   const transposeInteractedRef = useRef(false);
+  const bandTranspose = song.preferredTranspose ?? 0;
 
-  // Seed the live transpose from the member's saved override for this song (or the song's
-  // stored fallback / original key). Also fires when they reset (clearMine bumps the token).
+  // Transpose is the band's: follow the song's saved value (also when a bandmate changes it).
+  useEffect(() => {
+    if (transposeInteractedRef.current) return;
+    setTranspose(bandTranspose);
+  }, [song.id, bandTranspose]);
   useEffect(() => {
     transposeInteractedRef.current = false;
-    setTranspose(transposeSeed.value);
-  }, [transposeSeed]);
+  }, [song.id]);
 
-  // Transpose is per-member and sticky: whatever the member dials in is saved for them,
-  // debounced so a run of +/- taps is one write. No explicit "save" button.
+  // Save it on the song for everyone, debounced so a run of +/- taps is one write. Viewers
+  // can't edit the song, so for them it only changes this screen.
+  const latestSongRef = useRef(song);
+  latestSongRef.current = song;
   useEffect(() => {
-    if (!transposeInteractedRef.current) return;
-    if (myTranspose === transpose) return;
-    const id = setTimeout(() => { void pinTransposeForMe(transpose); }, 800);
+    if (!transposeInteractedRef.current || !canEditBand) return;
+    if (transpose === bandTranspose) {
+      transposeInteractedRef.current = false;
+      return;
+    }
+    const id = setTimeout(() => {
+      void (async () => {
+        const err = await updateBandSong(bandId, {
+          ...latestSongRef.current,
+          preferredTranspose: transpose || undefined,
+          updatedAt: new Date().toISOString(),
+        });
+        transposeInteractedRef.current = false;
+        if (err) toast.error(`Could not save the transpose: ${err}`);
+      })();
+    }, 800);
     return () => clearTimeout(id);
-  }, [transpose, myTranspose, pinTransposeForMe]);
+  }, [transpose, bandTranspose, canEditBand, bandId, updateBandSong]);
 
   const adjustTranspose = useCallback((next: (t: number) => number) => {
     transposeInteractedRef.current = true;
     setTranspose(next);
   }, []);
+
+  // What the chart shows this member: the band's transpose, from the song's capo to theirs.
+  const chartTranspose = chartOffset(transpose, song.capo, capo);
 
   const handleChordClick = useCallback(
     (chord: string, rect: DOMRect, element: HTMLElement, occurrence: ChordOccurrence) => {
@@ -280,7 +301,7 @@ export default function SongView({ song, accentColor, bandId }: Props) {
     async (newChordName: string, frets: number[]) => {
       if (!activeChord || !chordInstrument || chordInstrument === 'piano') return;
       await chordVoicings.save(chordInstrument, newChordName, frets);
-      const rawNewChord = transposeChord(newChordName, -transpose);
+      const rawNewChord = transposeChord(newChordName, -chartTranspose);
       const nextChordpro = replaceChordOccurrence(
         song.chordpro,
         activeChord.occurrence.sourceLine,
@@ -298,7 +319,7 @@ export default function SongView({ song, accentColor, bandId }: Props) {
       }
       setActiveChord(prev => (prev ? { ...prev, chord: newChordName } : prev));
     },
-    [activeChord, chordInstrument, chordVoicings, transpose, song, bandId, updateBandSong],
+    [activeChord, chordInstrument, chordVoicings, chartTranspose, song, bandId, updateBandSong],
   );
 
   // Keyed on the element, not the whole activeChord: its rect changes on every scroll and must not re-attach listeners.
@@ -315,10 +336,10 @@ export default function SongView({ song, accentColor, bandId }: Props) {
     };
   }, [activeChordElement]);
 
-  // Close the chord diagram when transpose changes so it can't show a stale chord name
+  // Close the chord diagram when the chords move so it can't show a stale chord name
   useEffect(() => {
     setActiveChord(null);
-  }, [transpose]);
+  }, [chartTranspose]);
 
   async function handleRename() {
     const nextTitle = await showPromptToast('Rename song', {
@@ -360,24 +381,16 @@ export default function SongView({ song, accentColor, bandId }: Props) {
     navigate(songPageState.backTo ?? `/bands/${bandId}/library`, { state: songPageState });
   }
 
-  async function handleResetTranspose() {
-    transposeInteractedRef.current = false;
-    setTranspose(0);
-    try {
-      await clearMyTransposePref();
-    } catch (err) {
-      toast.error(`Could not reset your transpose: ${err instanceof Error ? err.message : err}`);
-    }
+  function handleResetTranspose() {
+    adjustTranspose(() => 0);
   }
 
   async function handleUpdateCapo(newCapo: number) {
-    const nextSong: Song = {
-      ...song,
-      capo: newCapo,
-      updatedAt: new Date().toISOString(),
-    };
-    const err = await updateBandSong(bandId, nextSong);
-    if (err) toast.error(`Could not update capo: ${err}`);
+    try {
+      await chooseCapo(newCapo, defaultCapo(song.capo, chordInstrument));
+    } catch (err) {
+      toast.error(`Could not save your capo: ${err instanceof Error ? err.message : err}`);
+    }
   }
 
   async function handleUpdateFromFile(files: FileList | null) {
@@ -459,7 +472,27 @@ export default function SongView({ song, accentColor, bandId }: Props) {
       '--song-header-accent': accentColor,
     } as CSSProperties)
     : undefined;
-  const canResetTranspose = transpose !== 0;
+  const MAX_TRANSPOSE = 11;
+  // The song's key is the key it sounds in (before the band's transpose). German H = B.
+  const songKey = song.key?.trim().replace(/^H/i, 'B') || null;
+  const playedKey = songKey ? transposeChord(songKey, transpose) : null;
+  const transposeLabel = songKey
+    ? playedKey === songKey ? songKey : `${songKey} → ${playedKey}`
+    : transpose === 0
+      ? 'Original key'
+      : `${transpose > 0 ? '+' : ''}${transpose} semitones`;
+  const transposeTitle = [
+    canEditBand
+      ? `Transpose for the whole band${playedKey ? `: the band plays it in ${playedKey}.` : '.'}`
+      : "Transpose on your screen only: the band's transpose is set by its editors.",
+    transpose !== 0 ? 'Click to go back to the original key.' : '',
+  ].filter(Boolean).join(' ');
+  const capoLabel = capo === 0 ? 'No capo' : `Capo ${capo}`;
+  const capoTitle = [
+    'Your capo, just for you.',
+    song.capo ? `The chart is written for capo ${song.capo}.` : '',
+    playedKey && capo > 0 ? `You play ${transposeChord(playedKey, -capo)} shapes.` : '',
+  ].filter(Boolean).join(' ');
 
   return (
     <div className="song-view">
@@ -497,57 +530,53 @@ export default function SongView({ song, accentColor, bandId }: Props) {
                 <button
                   onClick={() => adjustTranspose((t) => t - 1)}
                   aria-label="Transpose down"
+                  disabled={transpose <= -MAX_TRANSPOSE}
                   className="transpose-btn song-toolbar-tool-btn song-toolbar-setting-btn"
                 >
                   <ChevronDown size={16} />
                 </button>
-                <span className="transpose-label song-toolbar-tool-btn song-toolbar-setting-label">
-                  {song.key
-                    ? transpose === 0
-                      ? `Key of ${song.key}`
-                      : `Key of ${transposeChord(song.key.replace(/^H/i, 'B'), transpose)}`
-                    : transpose === 0
-                      ? 'Original key'
-                      : `${transpose > 0 ? '+' : ''}${transpose} semitones`}
-                </span>
+                {/* The key in the middle doubles as the reset: tap it to go back to the original key. */}
+                <button
+                  type="button"
+                  className="transpose-label song-toolbar-tool-btn song-toolbar-setting-label song-toolbar-setting-label--reset"
+                  title={transposeTitle}
+                  aria-label={transpose !== 0 ? `${transposeLabel}, reset to original key` : transposeLabel}
+                  disabled={transpose === 0}
+                  onClick={handleResetTranspose}
+                >
+                  {transposeLabel}
+                </button>
                 <button
                   onClick={() => adjustTranspose((t) => t + 1)}
                   aria-label="Transpose up"
+                  disabled={transpose >= MAX_TRANSPOSE}
                   className="transpose-btn song-toolbar-tool-btn song-toolbar-setting-btn"
                 >
                   <ChevronUp size={16} />
                 </button>
-                {canResetTranspose && (
-                  <button
-                    onClick={() => { void handleResetTranspose(); }}
-                    aria-label="Reset to original key"
-                    className="transpose-btn transpose-btn--reset song-toolbar-tool-btn song-toolbar-setting-btn"
-                    title="Reset to original key"
-                  >
-                    <RotateCcw size={13} />
-                  </button>
-                )}
               </div>
 
-              <div className="transpose-control song-toolbar-controls-group">
-                <button
-                  className="transpose-btn song-toolbar-tool-btn song-toolbar-setting-btn"
-                  onClick={() => { void handleUpdateCapo(Math.max(0, (song.capo ?? 0) - 1)); }}
-                  aria-label="Decrease capo"
-                >
-                  −
-                </button>
-                <span className="transpose-label song-toolbar-tool-btn song-toolbar-setting-label">
-                  {(song.capo ?? 0) === 0 ? 'No capo' : `Capo ${song.capo}`}
-                </span>
-                <button
-                  className="transpose-btn song-toolbar-tool-btn song-toolbar-setting-btn"
-                  onClick={() => { void handleUpdateCapo(Math.min(12, (song.capo ?? 0) + 1)); }}
-                  aria-label="Increase capo"
-                >
-                  +
-                </button>
-              </div>
+              {showCapo && (
+                <div className="transpose-control song-toolbar-controls-group">
+                  <button
+                    className="transpose-btn song-toolbar-tool-btn song-toolbar-setting-btn"
+                    onClick={() => { void handleUpdateCapo(Math.max(0, capo - 1)); }}
+                    aria-label="Decrease capo"
+                  >
+                    −
+                  </button>
+                  <span className="transpose-label song-toolbar-tool-btn song-toolbar-setting-label" title={capoTitle}>
+                    {capoLabel}
+                  </span>
+                  <button
+                    className="transpose-btn song-toolbar-tool-btn song-toolbar-setting-btn"
+                    onClick={() => { void handleUpdateCapo(Math.min(12, capo + 1)); }}
+                    aria-label="Increase capo"
+                  >
+                    +
+                  </button>
+                </div>
+              )}
             </div>
 
 
@@ -981,7 +1010,7 @@ export default function SongView({ song, accentColor, bandId }: Props) {
           ) : (
             <ChordDisplay
               chordpro={song.chordpro}
-              transpose={transpose}
+              transpose={chartTranspose}
               notation={chordNotation}
               timeSignature={song.timeSignature}
               instrument={chordInstrument ?? undefined}
