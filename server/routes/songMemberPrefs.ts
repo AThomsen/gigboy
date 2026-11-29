@@ -82,12 +82,87 @@ function buildSongTransposeRouter(loadScope: (req: Request, res: Response) => Pr
   return router;
 }
 
+const MAX_CAPO = 12;
+
+function parseCapo(value: unknown): number | null {
+  const n = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(n)) return null;
+  return Math.max(0, Math.min(MAX_CAPO, Math.round(n)));
+}
+
+/** Per-user capo for one song, mounted at `/api/bands/:bandId/songs/:songId/capo`.
+ *  `capo: null` means the member hasn't chosen one (the client falls back to a default). */
+function buildSongCapoRouter(loadScope: (req: Request, res: Response) => Promise<ResolvedSongScope | null>) {
+  const router = Router({ mergeParams: true });
+
+  router.get('/', async (req, res) => {
+    try {
+      const scope = await loadScope(req, res);
+      if (!scope) return;
+      const rows = await db
+        .select({ capo: songMemberPrefs.capo })
+        .from(songMemberPrefs)
+        .where(and(eq(songMemberPrefs.songId, scope.song.id), eq(songMemberPrefs.userId, req.userId!)))
+        .limit(1);
+      res.json({ capo: rows[0]?.capo ?? null });
+    } catch (err) {
+      console.error('Failed to load song capo pref:', err);
+      res.status(500).json({ error: 'Something went wrong. Please try again.' });
+    }
+  });
+
+  router.put('/', async (req, res) => {
+    try {
+      const scope = await loadScope(req, res);
+      if (!scope) return;
+      const capo = parseCapo((req.body ?? {}).capo);
+      if (capo === null) {
+        res.status(400).json({ error: 'capo must be a number.' });
+        return;
+      }
+      await db
+        .insert(songMemberPrefs)
+        .values({ songId: scope.song.id, userId: req.userId!, bandId: scope.bandId, capo, updatedAt: new Date() })
+        .onConflictDoUpdate({
+          target: [songMemberPrefs.songId, songMemberPrefs.userId],
+          set: { capo, updatedAt: new Date() },
+        });
+      res.json({ capo });
+    } catch (err) {
+      console.error('Failed to save song capo pref:', err);
+      res.status(500).json({ error: 'Something went wrong. Please try again.' });
+    }
+  });
+
+  // Back to the default. Only the capo is cleared: the row may still hold an old transpose.
+  router.delete('/', async (req, res) => {
+    try {
+      const scope = await loadScope(req, res);
+      if (!scope) return;
+      await db
+        .update(songMemberPrefs)
+        .set({ capo: null, updatedAt: new Date() })
+        .where(and(eq(songMemberPrefs.songId, scope.song.id), eq(songMemberPrefs.userId, req.userId!)));
+      res.json({ capo: null });
+    } catch (err) {
+      console.error('Failed to clear song capo pref:', err);
+      res.status(500).json({ error: 'Something went wrong. Please try again.' });
+    }
+  });
+
+  return router;
+}
+
+export const bandSongCapoRouter = Router({ mergeParams: true });
+bandSongCapoRouter.use(requireAuth, requireBandMember);
+bandSongCapoRouter.use(buildSongCapoRouter(loadBandSongScope));
+
 export const bandSongTransposeRouter = Router({ mergeParams: true });
 bandSongTransposeRouter.use(requireAuth, requireBandMember);
 bandSongTransposeRouter.use(buildSongTransposeRouter(loadBandSongScope));
 
 /**
- * Batch read of the current user's transpose overrides across a whole band, so the library
+ * Batch read of the current user's per-song prefs (capo, and the old transpose) across a whole band, so the library
  * and Concert Mode can preload every personal offset in one call. Mounted at
  * `/api/bands/:bandId/song-prefs`.
  */
@@ -96,7 +171,7 @@ bandSongPrefsRouter.use(requireAuth, requireBandMember);
 bandSongPrefsRouter.get('/', async (req, res) => {
   try {
     const rows = await db
-      .select({ songId: songMemberPrefs.songId, transpose: songMemberPrefs.transpose })
+      .select({ songId: songMemberPrefs.songId, transpose: songMemberPrefs.transpose, capo: songMemberPrefs.capo })
       .from(songMemberPrefs)
       .innerJoin(songs, eq(songs.id, songMemberPrefs.songId))
       .where(and(
@@ -105,8 +180,14 @@ bandSongPrefsRouter.get('/', async (req, res) => {
       ));
 
     const prefs: Record<string, number> = {};
-    for (const row of rows) prefs[row.songId] = row.transpose;
-    res.json({ prefs });
+    const capo: Record<string, number> = {};
+    for (const row of rows) {
+      prefs[row.songId] = row.transpose;
+      if (row.capo !== null) capo[row.songId] = row.capo;
+    }
+    // `prefs` (old personal transposes) is kept for older clients; `capo` holds only songs
+    // where the member chose a capo.
+    res.json({ prefs, capo });
   } catch (err) {
     console.error('Failed to load band transpose prefs:', err);
     res.status(500).json({ error: 'Something went wrong. Please try again.' });

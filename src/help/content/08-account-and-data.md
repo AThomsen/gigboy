@@ -29,8 +29,9 @@ If you can't get into your email any more, ask whoever runs your Gigboy to chang
 
 The **Preferences** card holds settings that are saved to your account, so they apply on every device you sign in on.
 
-- **Songs → Chord diagrams** — the instrument whose chord diagram pops up when you tap a chord, on the song page and in concert mode: **Guitar**, **Ukulele** or **Piano**. It's personal, so everyone in the band can pick their own. Choose **None** to leave chords untappable.
+- **Songs → Chord diagrams** — the instrument whose chord diagram pops up when you tap a chord, on the song page and in concert mode: **Guitar**, **Ukulele** or **Piano**. It's personal, so everyone in the band can pick their own. Choose **None** to leave chords untappable. It also decides your starting [capo](/help/songs#transpose-capo-and-chord-names): guitar and ukulele players start on the capo a song is written for, everyone else on none.
 - **Songs → Chord names** — write chords as letters (**C D E**) or in solfège (**Do Re Mi**), on the song page and in concert mode.
+- **Songs → Capo** — whether the song page shows the [Capo](/help/songs#transpose-capo-and-chord-names) control. Turn it off if you don't use a capo: the chords then follow your instrument's default, and any capo you set earlier is ignored.
 - **Concert mode → Beat one colour** — the colour of the first beat of each bar in the concert-mode beat flash. Pick **Same as other beats** to turn the highlight off.
 - **Concert mode → Previous / Next buttons** — whether concert mode shows the Previous and Next buttons at the bottom of the screen. Turn them off for more room if you turn pages by tapping, swiping or with a pedal.
 - **Concert mode → Tap to turn pages** — whether tapping the chart turns the page (or, when scrolling without autoscroll, scrolls up or down). Tapping to start and pause autoscroll isn't affected. Turn it off if stray taps get in your way; swiping, the keys and the on-screen buttons still work.

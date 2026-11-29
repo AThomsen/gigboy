@@ -48,7 +48,7 @@ import { bandSongStemsRouter } from './routes/songStems.js';
 import { bandLogosRouter } from './routes/bandLogos.js';
 import { storageUsageRouter } from './routes/storageUsage.js';
 import { songBadgesRouter } from './routes/songBadges.js';
-import { bandSongTransposeRouter, bandSongPrefsRouter } from './routes/songMemberPrefs.js';
+import { bandSongTransposeRouter, bandSongCapoRouter, bandSongPrefsRouter } from './routes/songMemberPrefs.js';
 import { bandSongScrollRouter } from './routes/songScroll.js';
 import { bandSongSheetRouter } from './routes/songSheet.js';
 import { bandChordVoicingsRouter } from './routes/bandChordVoicings.js';
@@ -135,6 +135,7 @@ app.use('/api/bands/:bandId/songs/:songId/recordings/:recordingId/comments', rec
 app.use('/api/bands/:bandId/songs/:songId/recordings', bandSongRecordingsRouter);
 app.use('/api/bands/:bandId/songs/:songId/stems', bandSongStemsRouter);
 app.use('/api/bands/:bandId/songs/:songId/transpose', bandSongTransposeRouter);
+app.use('/api/bands/:bandId/songs/:songId/capo', bandSongCapoRouter);
 app.use('/api/bands/:bandId/songs/:songId/scroll', bandSongScrollRouter);
 app.use('/api/bands/:bandId/songs/:songId/sheet', bandSongSheetRouter);
 app.use('/api/bands/:bandId/songs/:songId/revisions', bandSongRevisionsRouter);

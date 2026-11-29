@@ -172,7 +172,11 @@ export const songMemberPrefs = pgTable(
     songId: text('song_id').notNull().references(() => songs.id, { onDelete: 'cascade' }),
     userId: text('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
     bandId: text('band_id').notNull().references(() => bands.id, { onDelete: 'cascade' }),
+    /** Former personal transpose. No longer read: transpose is the band's (songs.preferredTranspose). */
     transpose: integer('transpose').notNull().default(0),
+    /** The fret this member puts their capo on for this song; null = the default for their
+     *  instrument (the song's capo for guitar/ukulele, none otherwise). */
+    capo: integer('capo'),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [primaryKey({ columns: [table.songId, table.userId] })],

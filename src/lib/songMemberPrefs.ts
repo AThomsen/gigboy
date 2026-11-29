@@ -2,11 +2,12 @@ import { isDemoMode } from './demo/demoMode';
 import * as demoStore from './demo/demoStore';
 
 /**
- * Per-member transpose overrides, talking to
- * `/api/bands/:bandId/songs/:songId/transpose` and the batch
+ * Per-member song prefs, talking to `/api/bands/:bandId/songs/:songId/capo` and the batch
  * `/api/bands/:bandId/song-prefs` (see server/routes/songMemberPrefs.ts).
  *
- * A personal offset takes precedence over the song's shared `preferredTranspose`.
+ * Transpose is the band's (the song's `preferredTranspose`); the server still keeps members'
+ * old personal transposes, but the app no longer reads them. A member's own capo is
+ * personal: see src/lib/capo.ts for how it shapes the chords they see.
  */
 const API_BASE = '/api';
 
@@ -29,34 +30,33 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   return response.json() as Promise<T>;
 }
 
-export async function loadMyTranspose(bandId: string, songId: string): Promise<number | null> {
-  if (isDemoMode) return demoStore.getSongTranspose(bandId, songId);
-  const data = await apiFetch<{ pref: { transpose: number } | null }>(
-    `/bands/${bandId}/songs/${songId}/transpose`,
-  );
-  return data.pref ? data.pref.transpose : null;
+/** This member's capo for the song, or null when they haven't chosen one. */
+export async function loadMyCapo(bandId: string, songId: string): Promise<number | null> {
+  if (isDemoMode) return demoStore.getSongCapo(bandId, songId);
+  const data = await apiFetch<{ capo: number | null }>(`/bands/${bandId}/songs/${songId}/capo`);
+  return data.capo;
 }
 
-export async function saveMyTranspose(bandId: string, songId: string, transpose: number): Promise<number> {
-  if (isDemoMode) return demoStore.setSongTranspose(bandId, songId, transpose);
-  const data = await apiFetch<{ pref: { transpose: number } }>(
-    `/bands/${bandId}/songs/${songId}/transpose`,
-    { method: 'PUT', body: JSON.stringify({ transpose }) },
+export async function saveMyCapo(bandId: string, songId: string, capo: number): Promise<number> {
+  if (isDemoMode) return demoStore.setSongCapo(bandId, songId, capo);
+  const data = await apiFetch<{ capo: number }>(
+    `/bands/${bandId}/songs/${songId}/capo`,
+    { method: 'PUT', body: JSON.stringify({ capo }) },
   );
-  return data.pref.transpose;
+  return data.capo;
 }
 
-export async function clearMyTranspose(bandId: string, songId: string): Promise<void> {
+export async function clearMyCapo(bandId: string, songId: string): Promise<void> {
   if (isDemoMode) {
-    demoStore.clearSongTranspose(bandId, songId);
+    demoStore.clearSongCapo(bandId, songId);
     return;
   }
-  await apiFetch<Record<string, never>>(`/bands/${bandId}/songs/${songId}/transpose`, { method: 'DELETE' });
+  await apiFetch<{ capo: null }>(`/bands/${bandId}/songs/${songId}/capo`, { method: 'DELETE' });
 }
 
-/** All of the current user's personal transpose offsets for a band, keyed by song id. */
-export async function loadBandTransposePrefs(bandId: string): Promise<Record<string, number>> {
-  if (isDemoMode) return demoStore.listBandTransposePrefs(bandId);
-  const data = await apiFetch<{ prefs: Record<string, number> }>(`/bands/${bandId}/song-prefs`);
-  return data.prefs ?? {};
+/** The songs in a band where the current user chose their own capo, keyed by song id. */
+export async function loadBandCapoPrefs(bandId: string): Promise<Record<string, number>> {
+  if (isDemoMode) return demoStore.listBandCapoPrefs(bandId);
+  const data = await apiFetch<{ capo?: Record<string, number> }>(`/bands/${bandId}/song-prefs`);
+  return data.capo ?? {};
 }

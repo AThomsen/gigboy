@@ -176,6 +176,13 @@
       "when": 1795730491266,
       "tag": "0024_song_sheet_attachment",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1795968281418,
+      "tag": "0025_song_member_capo",
+      "breakpoints": true
     }
   ]
 }

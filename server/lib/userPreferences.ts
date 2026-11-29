@@ -21,6 +21,8 @@ export interface UserPreferences {
   concertTapToNavigate?: boolean;
   /** Whether concert mode shows the Previous / Next buttons at the bottom. Default on. */
   concertShowNavButtons?: boolean;
+  /** Whether the song page shows the Capo control. Off = no personal capo. Default on. */
+  showCapo?: boolean;
 }
 
 export function sanitizeUserPreferences(input: unknown): UserPreferences {
@@ -41,5 +43,6 @@ export function sanitizeUserPreferences(input: unknown): UserPreferences {
   }
   if (typeof raw.concertTapToNavigate === 'boolean') prefs.concertTapToNavigate = raw.concertTapToNavigate;
   if (typeof raw.concertShowNavButtons === 'boolean') prefs.concertShowNavButtons = raw.concertShowNavButtons;
+  if (typeof raw.showCapo === 'boolean') prefs.showCapo = raw.showCapo;
   return prefs;
 }
