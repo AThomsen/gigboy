@@ -3,6 +3,7 @@ import { chunksAhead, MAX_BUSES, type LoopRegion as SampleLoop } from './stems/m
 import { StemDecoderClient } from './stems/stemDecoderProtocol';
 import { requestPersistentStorage } from './stems/stemCache';
 import type { MixerCommand, MixerMessage, MixerReport, MixerStemConfig, TapMessage } from './stems/stemMixer.worklet';
+import { calibrationSignal } from './stems/calibrationSignal';
 import { analyzeRoundTrip, type InputBatch, type LatencyParts, type ReferenceBatch, type RoundTripAnalysis } from './stems/recordTake';
 import type { StreamInfo } from './stems/streamDecoder';
 import { correctionSemitones, createPitchShifter } from './stems/pitchShift';
@@ -176,34 +177,6 @@ function isResamplable(info: StreamInfo): boolean {
   return info.format === 'opus';
 }
 
-/** Calibration sweeps: count, spacing, length and lead-in (seconds). */
-const CALIBRATION_SWEEPS = 12;
-const CALIBRATION_SPACING = 0.6;
-const CALIBRATION_SWEEP = 0.25;
-const CALIBRATION_LEAD = 0.3;
-
-/**
- * Exponential sine sweeps (200 Hz–8 kHz) with soft edges: they correlate to one sharp peak and
- * come through phone speakers well, unlike clicks, whose shape a small speaker smears.
- */
-function calibrationSignal(rate: number): Float32Array {
-  const out = new Float32Array(Math.round(rate * (CALIBRATION_LEAD + CALIBRATION_SWEEPS * CALIBRATION_SPACING)));
-  const length = Math.round(rate * CALIBRATION_SWEEP);
-  const f0 = 200;
-  const f1 = 8000;
-  const k = Math.log(f1 / f0);
-  const fade = Math.round(rate * 0.01);
-  for (let s = 0; s < CALIBRATION_SWEEPS; s++) {
-    const at = Math.round((CALIBRATION_LEAD + s * CALIBRATION_SPACING) * rate);
-    for (let i = 0; i < length; i++) {
-      const t = i / rate;
-      const phase = ((2 * Math.PI * f0 * CALIBRATION_SWEEP) / k) * (Math.exp((t / CALIBRATION_SWEEP) * k) - 1);
-      const edge = Math.min(1, i / fade, (length - i) / fade);
-      out[at + i] = 0.7 * edge * Math.sin(phase);
-    }
-  }
-  return out;
-}
 const CALIBRATION_ID = '__calibration';
 
 function createAudioContext(sampleRate: number): AudioContext {
@@ -735,7 +708,7 @@ export class StemPlayer {
       await new Promise((resolve) => setTimeout(resolve, (signal.length / rate) * 1000 + 900));
       this.pause();
       const input = await this.stopRecording();
-      return input ? analyzeRoundTrip(input.batches, input.reference, input.inputRate) : { best: null, inputPeak: 0 };
+      return input ? analyzeRoundTrip(input.batches, input.reference, input.inputRate, 'phat') : { best: null, inputPeak: 0 };
     } finally {
       this.captured = null;
       this.reference = null;
