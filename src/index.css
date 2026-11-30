@@ -4666,11 +4666,40 @@ input, select, textarea { font: inherit; color: var(--text); }
   overflow-y: auto;
 }
 /* Phone: a full stems card floating over the chart covers all of it. Scrolled away it shrinks
-   to a mini player (play, time, seek); the rest is back when you scroll up to the card. */
+   to a one-row mini player (play, time, seek, close); the rest is back when you scroll up to the card. */
 @media (max-width: 640px) {
   .song-toolbar-tools-grid--floating .song-toolbar-tool-card--stems {
-    max-width: calc(100vw - 2.5rem);
-    padding: var(--space-sm) var(--space-md);
+    flex-direction: row;
+    align-items: center;
+    gap: var(--space-xs);
+    width: calc(100vw - 2.5rem);
+    max-width: none;
+    min-width: 0;
+    padding: var(--space-xs) var(--space-sm);
+    overflow: visible;
+  }
+  .song-toolbar-tools-grid--floating .song-toolbar-tool-card--stems > .song-toolbar-tool-card-header {
+    order: 1;
+  }
+  .song-toolbar-tools-grid--floating .song-toolbar-tool-card--stems .song-toolbar-tool-card-title {
+    display: none;
+  }
+  .song-toolbar-tools-grid--floating .song-stems {
+    flex-direction: row;
+    align-items: center;
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .song-toolbar-tools-grid--floating .song-stems .stems-transport {
+    flex: 0 0 auto;
+  }
+  .song-toolbar-tools-grid--floating .song-stems .stems-play {
+    width: 36px;
+    height: 36px;
+  }
+  .song-toolbar-tools-grid--floating .song-stems .stems-seek {
+    height: 36px;
+    min-width: 0;
   }
   .song-toolbar-tools-grid--floating .song-stems .stems-tempo-controls,
   .song-toolbar-tools-grid--floating .song-stems .stems-lanes,
