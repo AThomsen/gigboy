@@ -4943,6 +4943,117 @@ input, select, textarea { font: inherit; color: var(--text); }
   opacity: .5;
 }
 
+/* Positions a recorded part's waveform on the song timeline (full width for whole-song stems). */
+.stems-waveform-part {
+  position: absolute;
+  inset: 0;
+}
+fieldset.stems-tempo-controls {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.stems-lane-by {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+.stems-lane-name svg {
+  vertical-align: -1px;
+  color: var(--muted);
+}
+.stems-lane--take {
+  border-style: dashed;
+  border-color: var(--stem-color);
+}
+
+/* Record-your-part panel */
+.stems-rec {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
+  padding: var(--space-sm);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+}
+.stems-rec-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+}
+.stems-rec-btn {
+  color: #c0392b;
+  border-color: #c0392b;
+  font-weight: 600;
+}
+.stems-rec-btn svg {
+  fill: currentColor;
+}
+.stems-rec-btn--on {
+  background: #c0392b;
+  color: #fff;
+  animation: stems-rec-pulse 1.2s ease-in-out infinite;
+}
+@keyframes stems-rec-pulse {
+  50% { opacity: .75; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stems-rec-btn--on { animation: none; }
+}
+.stems-rec-meter {
+  flex: 1 1 100px;
+  min-width: 80px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--border);
+  overflow: hidden;
+}
+.stems-rec-meter-bar {
+  width: 0;
+  height: 100%;
+  background: #2e9d5a;
+}
+.stems-rec-meter-bar[data-clip='true'] {
+  background: #c0392b;
+}
+.stems-rec-latency {
+  font-variant-numeric: tabular-nums;
+}
+.stems-rec-field,
+.stems-rec-edit {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
+}
+.stems-rec-edit {
+  padding-block: var(--space-xs);
+}
+.stems-rec-input {
+  min-height: 44px;
+  padding: var(--space-xs) var(--space-sm);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--text-sm);
+}
+.stems-rec-nudge {
+  display: flex;
+  align-items: center;
+  gap: var(--space-sm);
+}
+.stems-rec-nudge .stems-hint {
+  min-width: 6.5rem;
+  font-variant-numeric: tabular-nums;
+}
+.stems-rec-nudge input {
+  flex: 1 1 auto;
+  height: 44px;
+  accent-color: var(--stem-color);
+}
+
 /* Attachments tool card — full width */
 .song-toolbar-tool-card--attachments {
   grid-column: 1 / -1;

@@ -13,6 +13,49 @@ export interface SongStem {
   sortOrder: number;
   createdAt: string;
   waveformBars?: number[];
+  /** `upload` (imported from a separator) or `recording` (a member's own part). Missing = upload. */
+  kind?: StemKind;
+  /** `private` parts are only listed for their owner. Missing = band. */
+  visibility?: StemVisibility;
+  /** Free-text title of a recorded part. */
+  label?: string;
+  /** Song position (ms) where the audio starts. */
+  startMs?: number;
+  /** Owner's sync correction (ms) on top of `startMs`. */
+  nudgeMs?: number;
+  /** Stem transpose (semitones) the part was recorded at. */
+  recordTranspose?: number;
+  /** Player speed (%) while recording; the stored audio is already at 100 %. */
+  recordSpeed?: number;
+  /** Playback gain (dB) that normalizes the part. */
+  gainDb?: number;
+  uploader?: { id: string; displayName?: string; avatar?: string };
+}
+
+export type StemKind = 'upload' | 'recording';
+export type StemVisibility = 'band' | 'private';
+
+export interface RecordedStemMeta {
+  label: string;
+  visibility: StemVisibility;
+  startMs: number;
+  nudgeMs: number;
+  durationMs: number;
+  recordTranspose: number;
+  recordSpeed: number;
+  gainDb: number;
+  waveformBars: number[];
+}
+
+export type RecordedStemPatch = Partial<Pick<SongStem, 'label' | 'visibility' | 'nudgeMs' | 'gainDb'>>;
+
+export function isRecordedStem(stem: SongStem): boolean {
+  return stem.kind === 'recording';
+}
+
+/** Where a stem's audio starts in the song, in seconds (recorded parts rarely start at 0). */
+export function stemStartSeconds(stem: SongStem): number {
+  return Math.max(0, ((stem.startMs ?? 0) + (stem.nudgeMs ?? 0)) / 1000);
 }
 
 export interface StemUploadMeta {
@@ -85,4 +128,46 @@ export async function deleteAllSongStems(bandId: string, songId: string): Promis
     return;
   }
   await apiFetch(stemsUrl(bandId, songId), { method: 'DELETE' });
+}
+
+/** Saves a member's recorded part (an Ogg Opus blob). The server names it. */
+export async function uploadRecordedStem(
+  bandId: string,
+  songId: string,
+  blob: Blob,
+  meta: RecordedStemMeta,
+): Promise<SongStem> {
+  if (isDemoMode) return demoStore.delay(demoStore.addRecordedStem(bandId, songId, blob, meta));
+  const formData = new FormData();
+  formData.append('label', meta.label);
+  formData.append('visibility', meta.visibility);
+  formData.append('startMs', String(meta.startMs));
+  formData.append('nudgeMs', String(meta.nudgeMs));
+  formData.append('durationMs', String(Math.round(meta.durationMs)));
+  formData.append('recordTranspose', String(meta.recordTranspose));
+  formData.append('recordSpeed', String(meta.recordSpeed));
+  formData.append('gainDb', String(meta.gainDb));
+  if (meta.waveformBars.length) formData.append('waveformBars', JSON.stringify(meta.waveformBars));
+  formData.append('file', new File([blob], 'part.opus', { type: 'audio/ogg' }));
+  const data = await apiFetch<{ stem: SongStem }>(`${stemsUrl(bandId, songId)}/recordings`, {
+    method: 'POST',
+    body: formData,
+  });
+  return data.stem;
+}
+
+/** Owner-only: rename, re-nudge or share/unshare a recorded part. */
+export async function updateRecordedStem(
+  bandId: string,
+  songId: string,
+  stem: SongStem,
+  patch: RecordedStemPatch,
+): Promise<SongStem> {
+  if (isDemoMode) return demoStore.delay(demoStore.updateStem(bandId, songId, stem.id, patch));
+  const data = await apiFetch<{ stem: SongStem }>(`${stemsUrl(bandId, songId)}/${stem.id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  return data.stem;
 }

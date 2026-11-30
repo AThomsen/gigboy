@@ -5,6 +5,8 @@ export type DecoderRequest =
   | { type: 'open'; id: number; stems: Array<{ stemId: string; url: string }> }
   | { type: 'decode'; id: number; stemId: string; from: number; count: number }
   | { type: 'analyze'; id: number; file: Blob; bars: number }
+  /** Plays an open stem at another sample rate (Opus parts are 48 kHz; stems usually 44.1). */
+  | { type: 'retarget'; id: number; stemId: string; sampleRate: number }
   | { type: 'close' };
 
 export interface OpenResult {
@@ -18,6 +20,7 @@ export type DecoderResponse =
   | { type: 'opened'; id: number; results: OpenResult[] }
   | { type: 'decoded'; id: number; stemId: string; from: number; channels: Float32Array[] }
   | { type: 'analyzed'; id: number; info: StreamInfo; peaks: number[] }
+  | { type: 'retargeted'; id: number; info: StreamInfo }
   | { type: 'error'; id: number; message: string };
 
 type DistributiveOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
@@ -74,6 +77,12 @@ export class StemDecoderClient {
     const response = await this.call({ type: 'analyze', file, bars });
     if (response.type !== 'analyzed') throw new Error('Unexpected decoder response.');
     return { info: response.info, peaks: response.peaks };
+  }
+
+  async retarget(stemId: string, sampleRate: number): Promise<StreamInfo> {
+    const response = await this.call({ type: 'retarget', stemId, sampleRate });
+    if (response.type !== 'retargeted') throw new Error('Unexpected decoder response.');
+    return response.info;
   }
 
   dispose(): void {

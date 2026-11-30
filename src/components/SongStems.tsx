@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
-import { Minus, Pause, Play, Plus, Repeat, Trash2, Upload, X } from 'lucide-react';
-import type { SongStem } from '../lib/songStems';
+import { Lock, Mic, Minus, Pause, Pencil, Play, Plus, Repeat, Trash2, Upload, Users, X } from 'lucide-react';
+import { isRecordedStem, stemStartSeconds, type RecordedStemPatch, type SongStem } from '../lib/songStems';
 import type { SongStemsState } from '../hooks/useSongStems';
+import { NUDGE_RANGE_MS, TAKE_STEM_ID, useStemRecording } from '../hooks/useStemRecording';
+import { useAuth } from '../context/AuthContext';
+import StemRecordPanel from './StemRecordPanel';
 import { useScreenWakeLock } from '../hooks/useScreenWakeLock';
 import { FULL_MIX_STEMS, STEM_IMPORT_ACCEPT, stemColor } from '../lib/stemImport';
 import { MAX_SPEED_PERCENT, MAX_TRANSPOSE, MIN_SPEED_PERCENT, normalizeLoop, StemPlayer, type LaneMix } from '../lib/stemPlayer';
@@ -112,6 +115,106 @@ function stemLabel(name: string): string {
   return label.charAt(0).toUpperCase() + label.slice(1);
 }
 
+/** What a lane is called: a recorded part by its label (or its recorder), an upload by its name. */
+function stemTitle(stem: SongStem): string {
+  if (!isRecordedStem(stem)) return stemLabel(stem.name);
+  return stem.label || `${stem.uploader?.displayName || 'A member'}'s part`;
+}
+
+/** Recorded parts take their recorder's colour, so one member's parts look alike. */
+function laneColor(stem: SongStem): string {
+  return stemColor(isRecordedStem(stem) ? `member-${stem.uploader?.id ?? stem.name}` : stem.name);
+}
+
+/** Where a lane's waveform sits on the song's timeline, as CSS percentages. */
+function partStyle(startSeconds: number, lengthSeconds: number, duration: number): CSSProperties | undefined {
+  if (duration <= 0 || (startSeconds <= 0 && lengthSeconds >= duration)) return undefined;
+  return {
+    left: `${Math.min(100, (startSeconds / duration) * 100)}%`,
+    width: `${Math.min(100, (lengthSeconds / duration) * 100)}%`,
+  };
+}
+
+/** Owner controls of a saved recorded part: name, who hears it, sync nudge. */
+function RecordedStemEditor({
+  stem,
+  onUpdate,
+  onNudgePreview,
+}: {
+  stem: SongStem;
+  onUpdate: (patch: RecordedStemPatch) => void;
+  onNudgePreview: (nudgeMs: number) => void;
+}) {
+  const [label, setLabel] = useState(stem.label ?? '');
+  const [nudge, setNudge] = useState(stem.nudgeMs ?? 0);
+  const commitLabel = () => {
+    if (label.trim() !== (stem.label ?? '')) onUpdate({ label: label.trim() });
+  };
+  const commitNudge = () => {
+    if (nudge !== (stem.nudgeMs ?? 0)) onUpdate({ nudgeMs: nudge });
+  };
+  return (
+    <div className="stems-rec-edit">
+      <input
+        type="text"
+        className="stems-rec-input"
+        value={label}
+        maxLength={80}
+        placeholder="Name"
+        aria-label="Part name"
+        onChange={(e) => setLabel(e.target.value)}
+        onBlur={commitLabel}
+        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+      />
+      <div className="stems-rec-row" role="radiogroup" aria-label="Who hears this part">
+        <button
+          type="button"
+          role="radio"
+          aria-checked={stem.visibility !== 'private'}
+          className={`stems-btn${stem.visibility !== 'private' ? ' stems-btn--active' : ''}`}
+          onClick={() => onUpdate({ visibility: 'band' })}
+        >
+          <Users size={14} /> Band
+        </button>
+        <button
+          type="button"
+          role="radio"
+          aria-checked={stem.visibility === 'private'}
+          className={`stems-btn${stem.visibility === 'private' ? ' stems-btn--active' : ''}`}
+          onClick={() => onUpdate({ visibility: 'private' })}
+        >
+          <Lock size={14} /> Only me
+        </button>
+      </div>
+      <NudgeSlider
+        value={nudge}
+        onChange={(v) => { setNudge(v); onNudgePreview(v); }}
+        onCommit={commitNudge}
+      />
+    </div>
+  );
+}
+
+function NudgeSlider({ value, onChange, onCommit }: { value: number; onChange: (ms: number) => void; onCommit?: () => void }) {
+  return (
+    <label className="stems-rec-nudge">
+      <span className="stems-hint">Sync {value > 0 ? '+' : ''}{value} ms</span>
+      <input
+        type="range"
+        min={-NUDGE_RANGE_MS}
+        max={NUDGE_RANGE_MS}
+        step={1}
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+        onPointerUp={onCommit}
+        onKeyUp={onCommit}
+        onBlur={onCommit}
+        aria-label="Move the part earlier or later"
+      />
+    </label>
+  );
+}
+
 type Lane = LaneMix & { version: string };
 
 function defaultMix(stem: SongStem): Lane {
@@ -143,7 +246,8 @@ function WaveformPath({ bars }: { bars: number[] }) {
 }
 
 export default function SongStems({ songId, stemsState, canEdit, songKey, chartTranspose = 0 }: Props) {
-  const { stems, loading, progress, error, importStems, deleteStem, deleteAllStems } = stemsState;
+  const { stems, loading, progress, error, importStems, deleteStem, deleteAllStems, saveRecordedStem, updateStem } = stemsState;
+  const { user } = useAuth();
   const rootRef = useRef<HTMLDivElement>(null);
   const timeRef = useRef<HTMLSpanElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -168,6 +272,19 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, chartT
   const [speed, setSpeed] = useState(initialSettings.speed);
   const [transpose, setTranspose] = useState(initialSettings.transpose);
   const durationRef = useRef(0);
+  const closeRecordingRef = useRef<() => void>(() => {});
+  const recording = useStemRecording({
+    playerRef,
+    transpose,
+    speed,
+    defaultLabel: `${user?.fullName || user?.username || 'My'}'s part`,
+    saveRecordedStem,
+  });
+  closeRecordingRef.current = recording.close;
+  const [takeLane, setTakeLane] = useState<LaneMix>({ id: TAKE_STEM_ID, volume: 1, muted: false, solo: false });
+  const [editingId, setEditingId] = useState<string | null>(null);
+  /** Recording (or turning it into a take): transport, speed, pitch and loop stay put. */
+  const recLocked = recording.phase === 'recording' || recording.phase === 'processing';
   // Read when the stems finish loading, to start a restored loop from its top.
   const loopStateRef = useRef({ markerA, markerB, loopOn });
   loopStateRef.current = { markerA, markerB, loopOn };
@@ -199,7 +316,13 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, chartT
     showPosition(0);
     let cancelled = false;
     void player
-      .load(stems.map((s) => ({ id: s.id, url: s.downloadUrl })), (loaded, total) => {
+      .load(stems.map((s) => ({
+        id: s.id,
+        url: s.downloadUrl,
+        startSeconds: stemStartSeconds(s),
+        recordTranspose: s.recordTranspose ?? 0,
+        gainDb: s.gainDb ?? 0,
+      })), (loaded, total) => {
         if (!cancelled) setLoadProgress({ loaded, total });
       })
       .then(({ failed }) => {
@@ -222,6 +345,8 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, chartT
       });
     return () => {
       cancelled = true;
+      // The recorder was armed on this player; a new player starts without it.
+      closeRecordingRef.current();
       player.dispose();
       if (playerRef.current === player) playerRef.current = null;
     };
@@ -250,8 +375,15 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, chartT
   }, [stems]);
 
   useEffect(() => {
-    playerRef.current?.setMix(Object.values(mix));
-  }, [mix, duration]);
+    playerRef.current?.setMix([...Object.values(mix), ...(recording.take ? [takeLane] : [])]);
+  }, [mix, duration, recording.take, takeLane]);
+
+  // A recorded part's nudge can change without a reload (here or by its owner): move it.
+  useEffect(() => {
+    const player = playerRef.current;
+    if (!player || duration <= 0) return;
+    for (const stem of stems) if (isRecordedStem(stem)) player.setStemStart(stem.id, stemStartSeconds(stem));
+  }, [stems, duration]);
 
   useEffect(() => {
     playerRef.current?.setSpeed(speed / 100);
@@ -282,8 +414,9 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, chartT
     writeSettings(songId, { speed, transpose, loop: loopToSave, lanes: savedLanesRef.current });
   }, [songId, speed, transpose, loopToSave?.start, loopToSave?.end, loopToSave?.on, mix, stems]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    playerRef.current?.setLoop(loopOn && loop ? loop : null);
-  }, [loopOn, loop?.start, loop?.end, duration]); // eslint-disable-line react-hooks/exhaustive-deps
+    // Recording runs straight through: a take is one pass, not a loop.
+    playerRef.current?.setLoop(loopOn && loop && !recLocked ? loop : null);
+  }, [loopOn, loop?.start, loop?.end, duration, recLocked]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const ready = stems.length > 0 && loadProgress === null && duration > 0;
   const anySolo = Object.values(mix).some((lane) => lane.solo);
@@ -291,6 +424,10 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, chartT
   const togglePlay = () => {
     const player = playerRef.current;
     if (!player || !ready) return;
+    if (recording.phase === 'recording') {
+      void recording.stop();
+      return;
+    }
     if (player.isPlaying) player.pause();
     else player.play();
   };
@@ -302,7 +439,7 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, chartT
 
   // Tap a waveform to seek; drag across it to select a loop (or drag a loop edge to adjust it).
   const handleWavePointerDown = (event: ReactPointerEvent<HTMLElement>) => {
-    if (!ready || event.button !== 0) return;
+    if (!ready || recLocked || event.button !== 0) return;
     const rect = event.currentTarget.getBoundingClientRect();
     if (rect.width <= 0) return;
     const x = event.clientX - rect.left;
@@ -358,6 +495,7 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, chartT
   };
 
   const handleSeekKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (recLocked) return;
     const position = playerRef.current?.position ?? 0;
     if (event.key === 'ArrowRight') seekTo(position + 5);
     else if (event.key === 'ArrowLeft') seekTo(position - 5);
@@ -401,7 +539,8 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, chartT
   };
 
   const handleDeleteStem = async (stem: SongStem) => {
-    const confirmed = await showConfirmToast(`Remove the ${stemLabel(stem.name).toLowerCase()} stem?`, { confirmLabel: 'Remove' });
+    const what = isRecordedStem(stem) ? `“${stemTitle(stem)}”` : `the ${stemLabel(stem.name).toLowerCase()} stem`;
+    const confirmed = await showConfirmToast(`Remove ${what}?`, { confirmLabel: 'Remove' });
     if (confirmed) await deleteStem(stem);
   };
 
@@ -417,21 +556,38 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, chartT
       : `${progress.phase === 'preparing' ? 'Preparing' : 'Uploading'} ${Math.min(progress.done + 1, progress.total)} / ${progress.total}`
     : null;
 
-  const importControls = canEdit && (
+  const recordButton = recording.phase === 'off' && stems.length > 0 && (
+    <button
+      type="button"
+      className="stems-btn"
+      onClick={() => void recording.open()}
+      disabled={!ready || busy || Boolean(recording.unavailable)}
+      title={recording.unavailable ?? 'Record your own part along with the stems'}
+    >
+      <Mic size={14} /> Record part
+    </button>
+  );
+
+  const importControls = (canEdit || recordButton) && (
     <div className="stems-import">
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept={STEM_IMPORT_ACCEPT}
-        multiple
-        className="stems-file-input"
-        onChange={(e) => void handleFiles(e.target.files)}
-        aria-label="Stem files"
-      />
-      <button type="button" className="stems-btn" onClick={() => fileInputRef.current?.click()} disabled={busy}>
-        <Upload size={14} /> {busy ? progressLabel : 'Import stems…'}
-      </button>
-      {stems.length > 0 && !busy && (
+      {recordButton}
+      {canEdit && (
+        <>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept={STEM_IMPORT_ACCEPT}
+            multiple
+            className="stems-file-input"
+            onChange={(e) => void handleFiles(e.target.files)}
+            aria-label="Stem files"
+          />
+          <button type="button" className="stems-btn" onClick={() => fileInputRef.current?.click()} disabled={busy}>
+            <Upload size={14} /> {busy ? progressLabel : 'Import stems…'}
+          </button>
+        </>
+      )}
+      {canEdit && stems.length > 0 && !busy && (
         <button type="button" className="stems-btn stems-btn--quiet" onClick={() => void handleDeleteAll()}>
           <Trash2 size={14} /> Remove all
         </button>
@@ -473,8 +629,8 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, chartT
           type="button"
           className="stems-play"
           onClick={togglePlay}
-          disabled={!ready}
-          aria-label={playing ? 'Pause stems' : 'Play stems'}
+          disabled={!ready || recording.phase === 'processing' || recording.phase === 'saving'}
+          aria-label={recording.phase === 'recording' ? 'Stop recording' : playing ? 'Pause stems' : 'Play stems'}
         >
           {playing ? <Pause size={20} /> : <Play size={20} />}
         </button>
@@ -510,7 +666,7 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, chartT
         </span>
       )}
 
-      <div className="stems-tempo-controls">
+      <fieldset className="stems-tempo-controls" disabled={recLocked}>
         <div className="stems-stepper" role="group" aria-label="Speed">
           <button
             type="button"
@@ -592,28 +748,38 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, chartT
         ) : (
           ready && <span className="stems-hint stems-loop-hint">Drag across a waveform to loop</span>
         )}
-      </div>
+      </fieldset>
+
+      <StemRecordPanel recording={recording} playerRef={playerRef} speed={speed} />
 
       <ul className="stems-lanes">
         {stems.map((stem) => {
           const lane = mix[stem.id] ?? defaultMix(stem);
           const failed = failedIds.includes(stem.id);
           const audible = anySolo ? lane.solo : !lane.muted;
+          const recorded = isRecordedStem(stem);
+          const mine = recorded && Boolean(user) && stem.uploader?.id === user?.id;
+          const title = stemTitle(stem);
           return (
             <li
               key={stem.id}
-              className={`stems-lane${audible ? '' : ' stems-lane--silent'}`}
-              style={{ '--stem-color': stemColor(stem.name) } as CSSProperties}
+              className={`stems-lane${audible ? '' : ' stems-lane--silent'}${recorded ? ' stems-lane--recorded' : ''}`}
+              style={{ '--stem-color': laneColor(stem) } as CSSProperties}
             >
               <div className="stems-lane-head">
                 <span className="stems-lane-dot" aria-hidden="true" />
-                <span className="stems-lane-name" title={stem.name}>{stemLabel(stem.name)}</span>
+                <span className="stems-lane-name" title={recorded ? `${title}, recorded by ${stem.uploader?.displayName || 'a member'}` : stem.name}>
+                  {stem.visibility === 'private' && <Lock size={11} aria-label="Only you hear this part" />} {title}
+                  {recorded && stem.label && stem.uploader?.displayName && (
+                    <span className="stems-lane-by"> · {stem.uploader.displayName}</span>
+                  )}
+                </span>
                 <button
                   type="button"
                   className={`stems-toggle${lane.muted ? ' stems-toggle--mute' : ''}`}
                   onClick={() => updateLane(stem.id, { muted: !lane.muted })}
                   aria-pressed={lane.muted}
-                  aria-label={`Mute ${stemLabel(stem.name)}`}
+                  aria-label={`Mute ${title}`}
                 >
                   M
                 </button>
@@ -622,7 +788,7 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, chartT
                   className={`stems-toggle${lane.solo ? ' stems-toggle--solo' : ''}`}
                   onClick={() => updateLane(stem.id, { solo: !lane.solo })}
                   aria-pressed={lane.solo}
-                  aria-label={`Solo ${stemLabel(stem.name)}`}
+                  aria-label={`Solo ${title}`}
                 >
                   S
                 </button>
@@ -634,25 +800,47 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, chartT
                   step={0.01}
                   value={lane.volume}
                   onChange={(e) => updateLane(stem.id, { volume: Number(e.target.value) })}
-                  aria-label={`${stemLabel(stem.name)} volume`}
+                  aria-label={`${title} volume`}
                 />
+                {mine && (
+                  <button
+                    type="button"
+                    className={`stems-toggle stems-toggle--quiet${editingId === stem.id ? ' stems-toggle--solo' : ''}`}
+                    onClick={() => setEditingId((id) => (id === stem.id ? null : stem.id))}
+                    aria-expanded={editingId === stem.id}
+                    aria-label={`Edit ${title}`}
+                  >
+                    <Pencil size={14} />
+                  </button>
+                )}
                 {canEdit && (
                   <button
                     type="button"
                     className="stems-toggle stems-toggle--quiet"
                     onClick={() => void handleDeleteStem(stem)}
-                    aria-label={`Remove ${stemLabel(stem.name)} stem`}
+                    aria-label={recorded ? `Remove ${title}` : `Remove ${title} stem`}
                     disabled={busy}
                   >
                     <Trash2 size={14} />
                   </button>
                 )}
               </div>
+              {mine && editingId === stem.id && (
+                <RecordedStemEditor
+                  stem={stem}
+                  onUpdate={(patch) => void updateStem(stem, patch)}
+                  onNudgePreview={(ms) => playerRef.current?.setStemStart(stem.id, stemStartSeconds({ ...stem, nudgeMs: ms }))}
+                />
+              )}
               {failed ? (
-                <p className="stems-error">Couldn't load this stem ({stem.mimeType}). Try importing it again as MP3 or WAV.</p>
+                <p className="stems-error">
+                  {recorded ? "Couldn't load this part." : `Couldn't load this stem (${stem.mimeType}). Try importing it again as MP3 or WAV.`}
+                </p>
               ) : (
                 <div className="stems-waveform" aria-hidden="true" {...waveHandlers}>
-                  {stem.waveformBars?.length ? <WaveformPath bars={stem.waveformBars} /> : <div className="stems-waveform-empty" />}
+                  <div className="stems-waveform-part" style={recorded ? partStyle(stemStartSeconds(stem), stem.durationMs / 1000, duration) : undefined}>
+                    {stem.waveformBars?.length ? <WaveformPath bars={stem.waveformBars} /> : <div className="stems-waveform-empty" />}
+                  </div>
                   {loopRegion}
                   <div className="stems-playhead" />
                 </div>
@@ -660,6 +848,58 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, chartT
             </li>
           );
         })}
+        {recording.take && (() => {
+          const take = recording.take;
+          const audible = anySolo ? takeLane.solo : !takeLane.muted;
+          const start = take.startSample / take.sampleRate + take.nudgeMs / 1000;
+          return (
+            <li
+              className={`stems-lane stems-lane--recorded stems-lane--take${audible ? '' : ' stems-lane--silent'}`}
+              style={{ '--stem-color': '#c0392b' } as CSSProperties}
+            >
+              <div className="stems-lane-head">
+                <span className="stems-lane-dot" aria-hidden="true" />
+                <span className="stems-lane-name">New take (not saved)</span>
+                <button
+                  type="button"
+                  className={`stems-toggle${takeLane.muted ? ' stems-toggle--mute' : ''}`}
+                  onClick={() => setTakeLane((l) => ({ ...l, muted: !l.muted }))}
+                  aria-pressed={takeLane.muted}
+                  aria-label="Mute the new take"
+                >
+                  M
+                </button>
+                <button
+                  type="button"
+                  className={`stems-toggle${takeLane.solo ? ' stems-toggle--solo' : ''}`}
+                  onClick={() => setTakeLane((l) => ({ ...l, solo: !l.solo }))}
+                  aria-pressed={takeLane.solo}
+                  aria-label="Solo the new take"
+                >
+                  S
+                </button>
+                <input
+                  type="range"
+                  className="stems-volume"
+                  min={0}
+                  max={1.5}
+                  step={0.01}
+                  value={takeLane.volume}
+                  onChange={(e) => setTakeLane((l) => ({ ...l, volume: Number(e.target.value) }))}
+                  aria-label="New take volume"
+                />
+              </div>
+              <NudgeSlider value={take.nudgeMs} onChange={recording.setNudge} />
+              <div className="stems-waveform" aria-hidden="true" {...waveHandlers}>
+                <div className="stems-waveform-part" style={partStyle(start, take.pcm.length / take.sampleRate, duration)}>
+                  <WaveformPath bars={take.bars} />
+                </div>
+                {loopRegion}
+                <div className="stems-playhead" />
+              </div>
+            </li>
+          );
+        })()}
       </ul>
 
       {error && <p className="stems-error" role="alert">{error}</p>}

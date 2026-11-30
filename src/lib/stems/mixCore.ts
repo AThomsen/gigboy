@@ -15,11 +15,21 @@ export interface LoopRegion {
 export interface MixStem {
   channels: number;
   totalSamples: number;
-  /** Decoded chunks by index; chunk k holds samples [k·chunkSize, (k+1)·chunkSize). */
+  /**
+   * Song sample where this stem's sample 0 plays (recorded parts start mid-song). Before it and
+   * after its end the stem is silent and never holds up the others.
+   */
+  startSample?: number;
+  /** Output bus (0 = main). Each bus gets its own pitch shift; see stemPlayer.ts. */
+  bus?: number;
+  /** Decoded chunks by index; chunk k holds the stem's samples [k·chunkSize, (k+1)·chunkSize). */
   chunks: Map<number, Float32Array[]>;
   gain: number;
   targetGain: number;
 }
+
+/** Output buses the mixer renders: the main bus plus three for parts recorded at other transposes. */
+export const MAX_BUSES = 4;
 
 export interface MixState {
   chunkSize: number;
@@ -50,6 +60,8 @@ export interface MixState {
   stems: Map<string, MixStem>;
   /** The same stems as a plain array: the render loop iterates it without allocating. */
   stemList: MixStem[];
+  /** Per-bus sums of the current frame, reused so the render loop doesn't allocate. */
+  busSum: Float64Array;
 }
 
 export type BlockResult = 'idle' | 'played' | 'underrun' | 'ended';
@@ -70,6 +82,7 @@ export function createMixState(options: { chunkSize: number; stemRate: number; o
     smoothing: 1 - Math.exp(-1 / (0.005 * options.outputRate)),
     stems: new Map(),
     stemList: [],
+    busSum: new Float64Array(MAX_BUSES * 2),
   };
 }
 
@@ -89,11 +102,19 @@ export function nextPosition(position: number, loop: LoopRegion | null): number 
   return loop && position < loop.end && next >= loop.end ? loop.start : next;
 }
 
-function chunkPresentForAll(state: MixState, index: number): boolean {
+/** Whether every stem has the chunks covering song samples [from, to). */
+function rangePresentForAll(state: MixState, from: number, to: number): boolean {
   const list = state.stemList;
+  const size = state.chunkSize;
   for (let s = 0; s < list.length; s++) {
     const stem = list[s];
-    if (index * state.chunkSize < stem.totalSamples && !stem.chunks.has(index)) return false;
+    const offset = stem.startSample ?? 0;
+    const lo = Math.max(from - offset, 0);
+    const hi = Math.min(to - offset, stem.totalSamples);
+    if (hi <= lo) continue;
+    for (let k = Math.floor(lo / size), last = Math.floor((hi - 1) / size); k <= last; k++) {
+      if (!stem.chunks.has(k)) return false;
+    }
   }
   return true;
 }
@@ -103,34 +124,38 @@ function chunkPresentForAll(state: MixState, index: number): boolean {
  * Runs on the audio thread every render quantum, so it allocates nothing.
  */
 export function hasAudioFor(state: MixState, frames: number): boolean {
-  const needed = Math.ceil((state.frac + frames * state.stemRate * state.speed) / (state.outputRate * 100)) + 1;
-  let lastIndex = -1;
+  let remaining = Math.ceil((state.frac + frames * state.stemRate * state.speed) / (state.outputRate * 100)) + 2;
+  const loop = state.loop;
   let p = state.position;
-  for (let i = 0; i <= needed; i++) {
-    if (p < state.totalSamples) {
-      const index = Math.floor(p / state.chunkSize);
-      if (index !== lastIndex) {
-        if (!chunkPresentForAll(state, index)) return false;
-        lastIndex = index;
-      }
-    }
-    p = nextPosition(p, state.loop);
+  while (remaining > 0) {
+    let end = p + remaining;
+    const wraps = loop !== null && p < loop.end && end >= loop.end && loop.end > loop.start;
+    if (wraps) end = loop.end;
+    if (!rangePresentForAll(state, p, Math.min(end, state.totalSamples))) return false;
+    remaining -= end - p;
+    if (!wraps) break;
+    p = loop.start;
   }
   return true;
 }
 
 function sampleAt(stem: MixStem, chunkSize: number, position: number, channel: number): number {
-  if (position >= stem.totalSamples) return 0;
-  const chunk = stem.chunks.get(Math.floor(position / chunkSize));
+  const local = position - (stem.startSample ?? 0);
+  if (local < 0 || local >= stem.totalSamples) return 0;
+  const chunk = stem.chunks.get(Math.floor(local / chunkSize));
   if (!chunk) return 0;
   const data = chunk[Math.min(channel, chunk.length - 1)];
-  return data[position % chunkSize] ?? 0;
+  return data[local % chunkSize] ?? 0;
 }
 
-/** Mixes one render quantum into `left`/`right` and advances the playhead. */
-export function renderBlock(state: MixState, left: Float32Array, right: Float32Array): BlockResult {
+/**
+ * Mixes one render quantum and advances the playhead. Bus 0 goes to `left`/`right`; bus b ≥ 1 to
+ * `buses[b - 1]` (a [left, right] pair), or to bus 0 when that output isn't there.
+ */
+export function renderBlock(state: MixState, left: Float32Array, right: Float32Array, buses: Float32Array[][] = []): BlockResult {
   left.fill(0);
   right.fill(0);
+  for (let b = 0; b < buses.length; b++) for (const channel of buses[b]) channel.fill(0);
   if (!state.playing) return 'idle';
   if (!state.loop && state.position >= state.totalSamples) {
     state.playing = false;
@@ -147,8 +172,8 @@ export function renderBlock(state: MixState, left: Float32Array, right: Float32A
     const p = state.position;
     const p1 = interpolate ? nextPosition(p, state.loop) : p;
     const t = state.frac / unit;
-    let l = 0;
-    let r = 0;
+    const sum = state.busSum;
+    sum.fill(0);
     for (let s = 0; s < stems.length; s++) {
       const stem = stems[s];
       stem.gain += (stem.targetGain - stem.gain) * smoothing;
@@ -161,12 +186,18 @@ export function renderBlock(state: MixState, left: Float32Array, right: Float32A
         sl += (nl - sl) * t;
         sr += (nr - sr) * t;
       }
-      l += sl * stem.gain;
-      r += sr * stem.gain;
+      const bus = stem.bus !== undefined && stem.bus > 0 && stem.bus <= buses.length ? stem.bus : 0;
+      sum[bus * 2] += sl * stem.gain;
+      sum[bus * 2 + 1] += sr * stem.gain;
     }
     state.master += (state.targetMaster - state.master) * smoothing;
-    left[i] = l * state.master;
-    right[i] = r * state.master;
+    left[i] = sum[0] * state.master;
+    right[i] = sum[1] * state.master;
+    for (let b = 0; b < buses.length; b++) {
+      const out = buses[b];
+      out[0][i] = sum[(b + 1) * 2] * state.master;
+      if (out[1]) out[1][i] = sum[(b + 1) * 2 + 1] * state.master;
+    }
 
     state.frac += step;
     while (state.frac >= unit) {
@@ -183,7 +214,9 @@ export function renderBlock(state: MixState, left: Float32Array, right: Float32A
 
 /**
  * Chunk indices needed to play `lookahead` samples from `position`, in the order they'll be
- * played (with a loop, the chunks at the loop start follow the ones before its end).
+ * played (with a loop, the chunks at the loop start follow the ones before its end). For a stem
+ * that starts at song sample `offset` and is `length` samples long, the indices are the stem's
+ * own chunks, and only those inside the stem.
  */
 export function chunksAhead(
   position: number,
@@ -191,9 +224,13 @@ export function chunksAhead(
   chunkSize: number,
   totalSamples: number,
   loop: LoopRegion | null,
+  offset = 0,
+  length = Infinity,
 ): number[] {
   const order: number[] = [];
-  const add = (from: number, to: number) => {
+  const add = (songFrom: number, songTo: number) => {
+    const from = Math.max(songFrom - offset, 0);
+    const to = Math.min(songTo - offset, length);
     for (let k = Math.floor(from / chunkSize); k * chunkSize < to; k++) if (!order.includes(k)) order.push(k);
   };
   let remaining = lookahead;

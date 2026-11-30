@@ -1,0 +1,267 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { MutableRefObject } from 'react';
+import type { StemPlayer } from '../lib/stemPlayer';
+import type { RecordedStemMeta, SongStem, StemVisibility } from '../lib/songStems';
+import { getMicrophoneUnavailableReason } from '../lib/mediaAccess';
+import { markReloadUnsafe } from '../lib/reloadGuard';
+import { readStoredString, writeStoredString } from '../lib/safeStorage';
+import { setAudioSessionType } from '../lib/webAudio';
+import { encodeOpusInWorker } from '../lib/stems/opusEncodeClient';
+import { assembleTake, clampTakeStart, dbToGain, estimateLatencySeconds, normalizationGainDb } from '../lib/stems/recordTake';
+import { computeWaveformPeaks } from '../utils/waveform';
+import { STEM_WAVEFORM_BARS } from './useSongStems';
+
+/** Player stem id of the take being reviewed (not saved yet). */
+export const TAKE_STEM_ID = '__take';
+/** Range of the sync nudge, in ms either way. */
+export const NUDGE_RANGE_MS = 150;
+
+const CALIBRATION_KEY = 'gigboy-record-latency-ms';
+
+/** The user's latency correction for this device (ms), on top of what the browser reports. */
+function readCalibrationMs(): number {
+  const value = Number(readStoredString(CALIBRATION_KEY));
+  return Number.isFinite(value) ? Math.max(-500, Math.min(500, value)) : 0;
+}
+
+export interface RecordedTake {
+  pcm: Float32Array;
+  sampleRate: number;
+  startSample: number;
+  gainDb: number;
+  bars: number[];
+  transpose: number;
+  speed: number;
+  nudgeMs: number;
+}
+
+export type RecordingPhase = 'off' | 'arming' | 'armed' | 'recording' | 'processing' | 'review' | 'saving';
+
+interface Options {
+  playerRef: MutableRefObject<StemPlayer | null>;
+  /** Stem transpose and speed (percent) now: what the take is recorded at. */
+  transpose: number;
+  speed: number;
+  defaultLabel: string;
+  saveRecordedStem: (blob: Blob, meta: RecordedStemMeta) => Promise<SongStem>;
+}
+
+export function useStemRecording({ playerRef, transpose, speed, defaultLabel, saveRecordedStem }: Options) {
+  const [phase, setPhase] = useState<RecordingPhase>('off');
+  const [take, setTake] = useState<RecordedTake | null>(null);
+  const [label, setLabel] = useState('');
+  const [visibility, setVisibility] = useState<StemVisibility>('band');
+  const [calibrationMs, setCalibrationMsState] = useState(readCalibrationMs);
+  const [measuring, setMeasuring] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const unavailable = getMicrophoneUnavailableReason();
+
+  const setCalibrationMs = useCallback((ms: number) => {
+    const value = Math.round(Math.max(-500, Math.min(500, ms)));
+    setCalibrationMsState(value);
+    writeStoredString(CALIBRATION_KEY, String(value));
+  }, []);
+
+  const stopStream = useCallback(() => {
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    streamRef.current = null;
+  }, []);
+
+  const close = useCallback(() => {
+    const player = playerRef.current;
+    // Only a player the recorder armed has anything to undo.
+    if (player?.armed) {
+      if (player.recording) void player.stopRecording();
+      player.removeLocalStem(TAKE_STEM_ID);
+      player.disarmRecording();
+    }
+    stopStream();
+    setTake(null);
+    setPhase('off');
+    setError(null);
+  }, [playerRef, stopStream]);
+
+  // Leaving the song (or the card) drops the microphone.
+  useEffect(() => () => stopStream(), [stopStream]);
+
+  // An unsaved take is lost on reload: ask first.
+  useEffect(() => (take ? markReloadUnsafe() : undefined), [take]);
+
+  /** Opens the recorder: asks for the microphone (call from a tap). */
+  const open = useCallback(async () => {
+    const player = playerRef.current;
+    if (!player || unavailable) return;
+    setError(null);
+    setPhase('arming');
+    // iOS: a `playback` session blocks the microphone; switch before asking for it.
+    setAudioSessionType('play-and-record');
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        // A part to mix, not a call: no processing that would change the sound or its level.
+        audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 },
+      });
+      if (playerRef.current !== player) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      streamRef.current = stream;
+      player.armRecording(stream);
+      setLabel((current) => current || defaultLabel);
+      setPhase('armed');
+    } catch (err) {
+      console.error('[StemRecording] Microphone access failed:', err);
+      setError(err instanceof DOMException && err.name === 'NotAllowedError'
+        ? 'Microphone access was blocked. Allow it in the browser settings to record.'
+        : "Couldn't open the microphone.");
+      setAudioSessionType('playback');
+      setPhase('off');
+    }
+  }, [playerRef, unavailable, defaultLabel]);
+
+  /** Starts recording from the playhead (call from a tap: it starts playback). */
+  const start = useCallback(() => {
+    const player = playerRef.current;
+    if (!player?.armed) return;
+    player.removeLocalStem(TAKE_STEM_ID);
+    setTake(null);
+    setError(null);
+    player.startRecording();
+    if (!player.isPlaying) player.play();
+    setPhase('recording');
+  }, [playerRef]);
+
+  /** Stops recording and puts the take in the mix for review. */
+  const stop = useCallback(async () => {
+    const player = playerRef.current;
+    if (!player) return;
+    player.pause();
+    setPhase('processing');
+    try {
+      const input = await player.stopRecording();
+      const latency = estimateLatencySeconds({ ...input?.latency, calibration: calibrationMs / 1000 });
+      const assembled = input ? assembleTake(input.batches, { inputRate: input.inputRate, stemRate: input.stemRate, latencySeconds: latency }) : null;
+      if (!input || !assembled || assembled.pcm.length < input.inputRate * 0.2) {
+        setError('Nothing was recorded. Is the microphone working?');
+        setPhase('armed');
+        return;
+      }
+      const { takeToSongTime } = await import('../lib/stems/takeToSongTime');
+      const songTime = await takeToSongTime(assembled, input.stemRate);
+      // Song-time start: the take's real-time start position is already in song samples.
+      const { pcm, startSample } = clampTakeStart(songTime, assembled.startPosition);
+      const gainDb = normalizationGainDb(pcm);
+      const gain = dbToGain(gainDb);
+      const bars = computeWaveformPeaks(pcm.map((v) => v * gain), STEM_WAVEFORM_BARS, { normalize: false }).map((v) => Math.round(v * 1000) / 1000);
+      const recorded: RecordedTake = { pcm, sampleRate: input.stemRate, startSample, gainDb, bars, transpose, speed, nudgeMs: 0 };
+      player.addLocalStem(TAKE_STEM_ID, { channels: [pcm], startSeconds: startSample / input.stemRate, recordTranspose: transpose, gainDb });
+      player.seek(startSample / input.stemRate);
+      setTake(recorded);
+      setPhase('review');
+    } catch (err) {
+      console.error('[StemRecording] Failed to finish the take:', err);
+      setError("Couldn't process the recording.");
+      setPhase('armed');
+    }
+  }, [playerRef, calibrationMs, transpose, speed]);
+
+  const setNudge = useCallback((nudgeMs: number) => {
+    setTake((current) => {
+      if (!current) return current;
+      playerRef.current?.setStemStart(TAKE_STEM_ID, (current.startSample / current.sampleRate) + nudgeMs / 1000);
+      return { ...current, nudgeMs };
+    });
+  }, [playerRef]);
+
+  const discard = useCallback(() => {
+    playerRef.current?.removeLocalStem(TAKE_STEM_ID);
+    setTake(null);
+    setPhase(playerRef.current?.armed ? 'armed' : 'off');
+  }, [playerRef]);
+
+  /** Encodes the take as Opus and uploads it; the stem list then reloads the player. */
+  const save = useCallback(async () => {
+    if (!take) return;
+    setPhase('saving');
+    setError(null);
+    try {
+      const bytes = await encodeOpusInWorker(take.pcm.slice(), take.sampleRate);
+      const blob = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'audio/ogg' });
+      await saveRecordedStem(blob, {
+        label: label.trim() || defaultLabel,
+        visibility,
+        startMs: (take.startSample / take.sampleRate) * 1000,
+        nudgeMs: take.nudgeMs,
+        durationMs: (take.pcm.length / take.sampleRate) * 1000,
+        recordTranspose: take.transpose,
+        recordSpeed: take.speed,
+        gainDb: take.gainDb,
+        waveformBars: take.bars,
+      });
+      // Saving changes the stem list, which rebuilds the player: start over clean.
+      playerRef.current?.disarmRecording();
+      stopStream();
+      setTake(null);
+      setLabel('');
+      setPhase('off');
+    } catch (err) {
+      console.error('[StemRecording] Failed to save the take:', err);
+      setError(err instanceof Error ? err.message : "Couldn't save the part.");
+      setPhase('review');
+    }
+  }, [take, label, defaultLabel, visibility, saveRecordedStem, playerRef, stopStream]);
+
+  /** Measures the latency with clicks over the speaker; saves the correction for this device. */
+  const measureLatency = useCallback(async () => {
+    const player = playerRef.current;
+    if (!player?.armed) return;
+    setMeasuring(true);
+    setError(null);
+    try {
+      const measured = await player.measureLatency();
+      if (measured === null) {
+        setError("Couldn't hear the clicks. Unplug headphones, turn the volume up and try again.");
+        return;
+      }
+      const reported = estimateLatencySeconds(player.latencyParts());
+      setCalibrationMs((measured - reported) * 1000);
+    } catch (err) {
+      console.error('[StemRecording] Latency measurement failed:', err);
+      setError("Couldn't measure the latency.");
+    } finally {
+      setMeasuring(false);
+    }
+  }, [playerRef, setCalibrationMs]);
+
+  /** Total latency the next take is corrected by, in ms (what the browser reports + calibration). */
+  const latencyMs = (() => {
+    const player = playerRef.current;
+    if (!player?.armed) return null;
+    return Math.round(estimateLatencySeconds({ ...player.latencyParts(), calibration: calibrationMs / 1000 }) * 1000);
+  })();
+
+  return {
+    phase,
+    take,
+    label,
+    setLabel,
+    visibility,
+    setVisibility,
+    calibrationMs,
+    setCalibrationMs,
+    latencyMs,
+    measuring,
+    error,
+    unavailable,
+    open,
+    close,
+    start,
+    stop,
+    setNudge,
+    discard,
+    save,
+    measureLatency,
+  };
+}
+
+export type StemRecording = ReturnType<typeof useStemRecording>;

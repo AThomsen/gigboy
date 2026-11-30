@@ -29,6 +29,18 @@ Record a take straight from the song page, or **Upload file** to add one you alr
 - Leave a **comment at a moment in the take** ("fix the turnaround at 1:12"). Clicking the comment later jumps the player to that spot.
 - Recordings count toward your band's storage, shown in the sidebar.
 
+## Record your part over the stems
+
+When a song has stems, **Record part** in the Stems panel lets any band member record their own part while the other stems play. Recording starts from the playhead; press **Stop** (or the play button) to end the take.
+
+- **Wear headphones**, so the stems don't end up in your recording.
+- The take is placed in sync automatically. If it still sounds early or late on your device, use **Measure**: it plays a few clicks over the speaker and listens for them, so unplug headphones first. You can also adjust by 5 ms at a time. The correction is remembered on this device.
+- Listen back before saving. Use the **Sync** slider if the take needs moving, then **Save part**, **Retake** or **Discard**.
+- Choose **Band** to share the part, or **Only me** to keep it to yourself. You can change this later with the pencil button on your part, where you can also rename it and move it in time.
+- Parts are levelled automatically when they play, so a quiet take isn't lost under the stems.
+- Recording at a slower speed works too: the part is stretched back to full speed when you save it. A part recorded with the stems transposed follows the stems' pitch from then on. For example, a part recorded at +2 played back at +3 is only shifted up one semitone.
+- Parts are stored as Opus, about 0.7 MB a minute, and count toward your band's storage. Only band editors can remove them.
+
 ## Notes
 
 ![The notes panel.](tool-notes)

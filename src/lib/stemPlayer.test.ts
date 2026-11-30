@@ -3,7 +3,8 @@ import type { MixerCommand, MixerReport } from './stems/stemMixer.worklet';
 
 const fake = vi.hoisted(() => ({
   decodes: [] as Array<{ stemId: string; from: number; count: number; resolve: (c: Float32Array[]) => void; reject: (e: Error) => void }>,
-  infos: {} as Record<string, { sampleRate: number; channels: number; totalSamples: number; format: 'mp3' }>,
+  infos: {} as Record<string, { sampleRate: number; channels: number; totalSamples: number; format: 'mp3' | 'opus' }>,
+  retargeted: [] as Array<[string, number]>,
   sent: [] as unknown[],
   ctx: null as null | { currentTime: number },
   port: null as null | { onmessage: ((e: { data: unknown }) => void) | null },
@@ -14,6 +15,11 @@ vi.mock('./stems/stemDecoderProtocol', () => ({
   StemDecoderClient: class {
     async open(stems: Array<{ stemId: string }>) {
       return stems.map((s) => (fake.infos[s.stemId] ? { stemId: s.stemId, info: fake.infos[s.stemId] } : { stemId: s.stemId, error: 'bad' }));
+    }
+    async retarget(stemId: string, sampleRate: number) {
+      fake.retargeted.push([stemId, sampleRate]);
+      const info = fake.infos[stemId];
+      return { ...info, sampleRate, totalSamples: Math.floor((info.totalSamples * sampleRate) / info.sampleRate) };
     }
     decode(stemId: string, from: number, count: number) {
       return new Promise<Float32Array[]>((resolve, reject) => fake.decodes.push({ stemId, from, count, resolve, reject }));
@@ -441,5 +447,99 @@ describe('StemPlayer coordinator', () => {
     fake.port!.onmessage!({ data: { type: 'state', position: chunk - 10, time: 0, playing: true, underrun: false, ended: false } });
     expect(sent('drop').map((d) => d.index)).not.toContain(0);
     player.dispose();
+  });
+
+  describe('recorded parts', () => {
+    const emit = (data: unknown) => (fake.port as { onmessage: (e: { data: unknown }) => void }).onmessage({ data });
+
+    it('resamples Opus parts to the stems’ rate and places them at their start', async () => {
+      fake.retargeted.length = 0;
+      fake.infos = {
+        a: { sampleRate: 44100, channels: 2, totalSamples: chunk * 10, format: 'mp3' },
+        part: { sampleRate: 48000, channels: 1, totalSamples: 48000 * 5, format: 'opus' },
+      };
+      const player = new StemPlayer();
+      const { failed } = await player.load([{ id: 'a', url: '/a' }, { id: 'part', url: '/p', startSeconds: 38, gainDb: 6 }]);
+      expect(failed).toEqual([]);
+      expect(fake.retargeted).toEqual([['part', 44100]]);
+      const config = sent('config')[0];
+      expect(config.totalSamples).toBe(44100 * 43); // the part runs past the backing
+      expect(config.stems.find((st) => st.id === 'part')).toMatchObject({ startSample: 38 * 44100, totalSamples: 44100 * 5, bus: 0 });
+      expect(config.stems.find((st) => st.id === 'part')!.baseGain).toBeCloseTo(Math.pow(10, 6 / 20));
+      // Nothing of the part is needed near the start of the song.
+      expect(fake.decodes.filter((d) => d.stemId === 'part')).toEqual([]);
+      player.seek(37);
+      expect(fake.decodes.filter((d) => d.stemId === 'part').map((d) => d.from)).toEqual([0, chunk]);
+      player.dispose();
+    });
+
+    it('shifts a part recorded at another transpose by the difference only, on its own bus', async () => {
+      fake.infos = {
+        a: { sampleRate: 44100, channels: 2, totalSamples: chunk * 10, format: 'mp3' },
+        part: { sampleRate: 44100, channels: 1, totalSamples: chunk, format: 'opus' },
+      };
+      const player = new StemPlayer();
+      await player.load([{ id: 'a', url: '/a' }, { id: 'part', url: '/p', recordTranspose: 2 }]);
+      expect(sent('config')[0].stems.map((st) => [st.id, st.bus])).toEqual([['a', 0], ['part', 1]]);
+      // At transpose 0 the part, recorded at +2, already needs −2.
+      await flush();
+      await flush();
+      expect(shifter.scheduled.map((c) => c.semitones).sort()).toEqual([-2, 0]);
+      shifter.scheduled.length = 0;
+      // Recorded at +2 and played at +2: the part's bus needs no shift, but the backing does.
+      player.setTranspose(2);
+      await flush();
+      await flush();
+      expect(shifter.created).toBe(2);
+      expect(shifter.scheduled.map((c) => c.semitones).sort()).toEqual([0, 2]);
+      shifter.scheduled.length = 0;
+      player.setTranspose(3);
+      await flush();
+      expect(shifter.scheduled.map((c) => c.semitones).sort()).toEqual([1, 3]);
+      player.dispose();
+    });
+
+    it('plays an in-memory take without the decoder, and moves it on a nudge', async () => {
+      fake.infos = { a: { sampleRate: 44100, channels: 2, totalSamples: chunk * 10, format: 'mp3' } };
+      const player = new StemPlayer();
+      await player.load([{ id: 'a', url: '/a' }]);
+      const take = new Float32Array(chunk + 100).fill(0.5);
+      player.addLocalStem('take', { channels: [take], startSeconds: 0, recordTranspose: 0, gainDb: 0 });
+      expect(sent('addStem')[0].stem).toMatchObject({ id: 'take', startSample: 0, totalSamples: chunk + 100 });
+      const chunks = sent('chunk').filter((c) => c.stemId === 'take');
+      expect(chunks.map((c) => c.index)).toEqual([0, 1]);
+      expect(chunks[1].channels[0].length).toBe(100);
+      expect(fake.decodes.some((d) => d.stemId === 'take')).toBe(false);
+
+      player.setStemStart('take', 0.5);
+      expect(last(sent('layout'))).toEqual({ type: 'layout', stemId: 'take', startSample: 22050, bus: 0 });
+      player.removeLocalStem('take');
+      expect(last(sent('removeStem'))).toEqual({ type: 'removeStem', stemId: 'take' });
+      player.dispose();
+    });
+
+    it('captures the microphone through the mixer and returns the batches on stop', async () => {
+      fake.infos = { a: { sampleRate: 44100, channels: 2, totalSamples: chunk * 10, format: 'mp3' } };
+      const source = { connect: vi.fn(), disconnect: vi.fn() };
+      (fake.ctx as Record<string, unknown>).createMediaStreamSource = vi.fn(() => source);
+      const player = new StemPlayer();
+      await player.load([{ id: 'a', url: '/a' }]);
+      const stream = { getAudioTracks: () => [{ getSettings: () => ({ latency: 0.01 }) }] } as unknown as MediaStream;
+      player.armRecording(stream);
+      expect(source.connect).toHaveBeenCalled();
+      player.startRecording();
+      expect(last(sent('record'))).toEqual({ type: 'record', on: true });
+      emit({ type: 'input', position: 1000, speed: 100, frames: new Float32Array(2048) });
+      const stopping = player.stopRecording();
+      emit({ type: 'input', position: 3048, speed: 100, frames: new Float32Array(512) });
+      emit({ type: 'recordStopped' });
+      const captured = await stopping;
+      expect(captured!.batches.map((b) => b.position)).toEqual([1000, 3048]);
+      expect(captured!.latency.inputLatency).toBe(0.01);
+      expect(player.recording).toBe(false);
+      player.disarmRecording();
+      expect(source.disconnect).toHaveBeenCalled();
+      player.dispose();
+    });
   });
 });
