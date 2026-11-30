@@ -529,6 +529,35 @@ describe('StemPlayer coordinator', () => {
       player.dispose();
     });
 
+    it('measures without moving the transport, and stops at once when cancelled', async () => {
+      fake.infos = { a: { sampleRate: 44100, channels: 2, totalSamples: chunk * 10, format: 'mp3' } };
+      (fake.ctx as Record<string, unknown>).createMediaStreamSource = vi.fn(() => ({ connect: vi.fn(), disconnect: vi.fn() }));
+      const onPosition = vi.fn();
+      const onPlayingChange = vi.fn();
+      const player = new StemPlayer({ onPosition, onPlayingChange });
+      await player.load([{ id: 'a', url: '/a' }]);
+      player.seek(12);
+      player.armRecording({ getAudioTracks: () => [] } as unknown as MediaStream);
+      onPosition.mockClear();
+
+      const abort = new AbortController();
+      const measuring = player.measureLatency(abort.signal);
+      expect(sent('addStem').map((m) => m.stem.id)).toContain('__calibration');
+      abort.abort();
+      await flush();
+      emit({ type: 'recordStopped' });
+      fake.tap!.port.onmessage!({ data: { type: 'recordStopped' } });
+      const result = await measuring;
+
+      expect(result.cancelled).toBe(true);
+      expect(sent('removeStem').map((m) => m.stemId)).toContain('__calibration');
+      // The play button and playhead never showed the silent measuring run; afterwards the
+      // position is where it was.
+      expect(onPlayingChange).not.toHaveBeenCalled();
+      expect(onPosition.mock.calls.map(([s]) => s)).toEqual([12]);
+      player.dispose();
+    });
+
     it('captures the microphone through the mixer and returns the batches on stop', async () => {
       fake.infos = { a: { sampleRate: 44100, channels: 2, totalSamples: chunk * 10, format: 'mp3' } };
       const source = { connect: vi.fn(), disconnect: vi.fn() };

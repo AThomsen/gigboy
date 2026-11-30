@@ -74,6 +74,15 @@ export default function StemRecordPanel({ recording, playerRef, speed, playing }
     player.play();
   };
 
+  // The test sounds are loud: never let them play straight into someone's ears.
+  const handleMeasure = async () => {
+    const confirmed = await showConfirmToast(
+      'The test sounds are loud: take your earphones out of your ears first. To measure a headset, hold an earbud right against its microphone.',
+      { confirmLabel: 'Start', cancelLabel: 'Cancel' },
+    );
+    if (confirmed) await recording.measureLatency();
+  };
+
   const handleClose = async () => {
     if (take && !(await showConfirmToast('Discard the take you haven’t saved?', { confirmLabel: 'Discard' }))) return;
     recording.close();
@@ -123,20 +132,26 @@ export default function StemRecordPanel({ recording, playerRef, speed, playing }
                 <Plus size={14} />
               </button>
             </div>
-            <button
-              type="button"
-              className="stems-btn stems-btn--quiet"
-              onClick={() => void recording.measureLatency()}
-              disabled={busy}
-              title="Plays short sweeps and listens for them. With headphones, hold an earbud against their microphone"
-            >
-              <Gauge size={14} /> {recording.measuring ? 'Listening…' : 'Measure'}
-            </button>
+            {recording.measuring ? (
+              <button type="button" className="stems-btn" onClick={recording.cancelMeasure} aria-label="Cancel measuring">
+                <X size={14} /> Cancel
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="stems-btn stems-btn--quiet"
+                onClick={() => void handleMeasure()}
+                disabled={busy}
+                title="Plays short, loud test sounds and listens for them"
+              >
+                <Gauge size={14} /> Measure
+              </button>
+            )}
           </div>
           <p className="stems-hint">
             {recording.measuring
-              ? 'Playing test sounds… With headphones, hold an earbud right against their microphone now.'
-              : 'Measure plays short test sounds. With headphones, hold an earbud against their microphone while it listens.'}
+              ? 'Playing test sounds… Keep the earbud against the microphone, or the phone still.'
+              : 'Measure plays short, loud test sounds and listens for them.'}
           </p>
         </>
       )}
