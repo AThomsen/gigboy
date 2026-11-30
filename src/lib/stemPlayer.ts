@@ -111,6 +111,8 @@ export interface StemPlayerCallbacks {
   onStemFailed?: (stemId: string) => void;
   /** Called when the pitch shifter couldn't be loaded: speed changes then move the pitch too. */
   onPitchShiftFailed?: () => void;
+  /** TEMPORARY diagnostics for the iOS "won't play after another app" bug. */
+  onDebug?: (line: string) => void;
 }
 
 interface Lane {
@@ -121,13 +123,23 @@ interface Lane {
   failures: number;
 }
 
+let contextCount = 0;
+const contextIds = new WeakMap<AudioContext, number>();
+/** TEMPORARY diagnostics: a short id for a context. */
+function ctxId(ctx: AudioContext | null): string {
+  return ctx ? `ctx${contextIds.get(ctx) ?? '?'}` : 'ctx-none';
+}
+
 function createAudioContext(sampleRate: number): AudioContext {
+  let ctx: AudioContext;
   try {
     // At the stems' own rate the mixer needs no resampling; the browser converts the final mix.
-    return new AudioContext({ sampleRate, latencyHint: 'playback' });
+    ctx = new AudioContext({ sampleRate, latencyHint: 'playback' });
   } catch {
-    return new AudioContext({ latencyHint: 'playback' });
+    ctx = new AudioContext({ latencyHint: 'playback' });
   }
+  contextIds.set(ctx, ++contextCount);
+  return ctx;
 }
 
 export class StemPlayer {
@@ -224,7 +236,9 @@ export class StemPlayer {
 
     this.contextRan = ctx.state === 'running';
     let lastState = ctx.state;
+    this.debug(`attach ${ctxId(ctx)} state=${ctx.state}`);
     ctx.onstatechange = () => {
+      this.debug(`${ctxId(ctx)} statechange → ${ctx.state}`);
       if (ctx.state === 'running') this.contextRan = true;
       // iOS interrupts audio for calls, Siri, other apps: show it as paused.
       if (lastState === 'running' && ctx.state !== 'running' && this.playing) this.pause();
@@ -276,7 +290,8 @@ export class StemPlayer {
 
     const ctx = createAudioContext(this.stemRate);
     this.ctx = ctx;
-    if (ctx.state !== 'running') void ctx.resume().catch(() => {});
+    this.debug(`replace ${ctxId(old)} (${old.state}) with ${ctxId(ctx)} (${ctx.state})`);
+    if (ctx.state !== 'running') this.resumeLogged(ctx);
     if (old.state !== 'closed') void old.close().catch(() => {});
     this.setLocalPosition(position);
     this.attach(ctx, position).catch((err: unknown) => {
@@ -371,6 +386,15 @@ export class StemPlayer {
     // after its next report: that report never comes while the context is suspended (iOS
     // suspends it in the background), and the song's start was dropped when it ended.
     const restart = !this.loop && this.positionSamples >= this.totalSamples;
+    const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession?.type ?? 'n/a';
+    this.debug(`play: ${ctxId(ctx)}=${ctx.state} ran=${this.contextRan} restart=${restart} vis=${document.visibilityState} session=${session}`);
+    this.reportsSincePlay = 0;
+    const watched = ctx;
+    setTimeout(() => {
+      if (this.disposed) return;
+      const now = this.ctx;
+      this.debug(`+2s: ${ctxId(now)}=${now?.state} t=${now?.currentTime.toFixed(2)} reports=${this.reportsSincePlay} playing=${this.playing}${now !== watched ? ' (replaced)' : ''}`);
+    }, 2000);
     if (restart) this.setLocalPosition(0);
     this.playing = true;
     this.callbacks.onPlayingChange?.(true);
@@ -379,7 +403,7 @@ export class StemPlayer {
       // another app. A new context starts reliably; resuming this one doesn't on iOS.
       this.replaceContext();
     } else {
-      if (ctx.state !== 'running') void ctx.resume().catch(() => {});
+      if (ctx.state !== 'running') this.resumeLogged(ctx);
       this.send({ type: 'play' });
       if (restart) this.refill();
     }
@@ -442,6 +466,23 @@ export class StemPlayer {
     if (ctx && ctx.state !== 'closed') void ctx.close().catch(() => {});
   }
 
+  /** TEMPORARY diagnostics. */
+  private reportsSincePlay = 0;
+
+  private debug(line: string): void {
+    console.info(`[StemPlayer] ${line}`);
+    this.callbacks.onDebug?.(line);
+  }
+
+  /** TEMPORARY diagnostics: resume() with its outcome logged. */
+  private resumeLogged(ctx: AudioContext): void {
+    const started = performance.now();
+    ctx.resume().then(
+      () => this.debug(`${ctxId(ctx)} resume resolved in ${Math.round(performance.now() - started)} ms → ${ctx.state}`),
+      (err: unknown) => this.debug(`${ctxId(ctx)} resume rejected: ${err instanceof Error ? `${err.name}: ${err.message}` : String(err)}`),
+    );
+  }
+
   private send(command: MixerCommand, transfer: Transferable[] = []): void {
     this.node?.port.postMessage(command, transfer);
   }
@@ -461,6 +502,9 @@ export class StemPlayer {
   private onReport(report: MixerReport): void {
     if (this.disposed) return;
     this.lastReport = report;
+    if (this.reportsSincePlay++ === 0) {
+      this.debug(`first report: pos=${(report.position / this.stemRate).toFixed(1)}s playing=${report.playing} underrun=${report.underrun}`);
+    }
     if (report.ended && this.playing) {
       this.playing = false;
       this.stopTicking();
