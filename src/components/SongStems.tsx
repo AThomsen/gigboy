@@ -153,8 +153,6 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, chartT
   const [duration, setDuration] = useState(0);
   const [loadProgress, setLoadProgress] = useState<{ loaded: number; total: number } | null>(null);
   const [failedIds, setFailedIds] = useState<string[]>([]);
-  // TEMPORARY diagnostics for the iOS "won't play after another app" bug.
-  const [debugLines, setDebugLines] = useState<string[]>([]);
   const [mix, setMix] = useState<Record<string, Lane>>({});
   // Restored once per mount; SongView keys this component by song, so a new song remounts it.
   const [initialSettings] = useState(() => readSettings(songId));
@@ -188,10 +186,6 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, chartT
       onBuffering: setBuffering,
       onStemFailed: (id) => setFailedIds((prev) => (prev.includes(id) ? prev : [...prev, id])),
       onPitchShiftFailed: () => toast.error("Couldn't load the pitch shifter: speed changes will change the pitch too."),
-      onDebug: (line) => {
-        const time = new Date().toLocaleTimeString([], { hour12: false });
-        setDebugLines((prev) => [...prev.slice(-19), `${time} ${line}`]);
-      },
     });
     playerRef.current = player;
     setPlaying(false);
@@ -512,10 +506,6 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, chartT
           {loadProgress ? `Loading stems ${loadProgress.loaded} / ${loadProgress.total}` : 'Buffering…'}
         </span>
       )}
-
-      <pre style={{ fontSize: 10, lineHeight: 1.3, whiteSpace: 'pre-wrap', opacity: 0.8, margin: '4px 0', userSelect: 'text' }}>
-        {['diag-3', ...debugLines].join('\n')}
-      </pre>
 
       <div className="stems-tempo-controls">
         <div className="stems-stepper" role="group" aria-label="Speed">
