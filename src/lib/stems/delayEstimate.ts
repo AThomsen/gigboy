@@ -14,15 +14,29 @@
 export interface DelayEstimate {
   /** Delay of `input` behind `reference`, in seconds. */
   seconds: number;
-  /** How far the correlation peak stands out (peak over the next-highest peak elsewhere). */
+  /**
+   * Peak over the next-highest peak more than 2 ms away. Robust against music, whose periodic
+   * structure makes many similar peaks; but echoes after the true peak hold it down.
+   */
   confidence: number;
+  /**
+   * Peak over the RMS of the correlation elsewhere (standard deviations). Clear for test sounds,
+   * which have no periodic structure; noise alone stays under ~4.5. Fooled by tonal music.
+   */
+  prominence: number;
 }
 
 /**
- * A peak must stand out this much over the next-highest one to be trusted. Without any leaked
+ * For takes: the peak must stand out this much over the next-highest one. Without any leaked
  * playback the ratio stays around 1.0–1.2; faint leakage under a loud take gives ~1.8 and up.
  */
 export const DELAY_CONFIDENCE_THRESHOLD = 1.6;
+
+/**
+ * For Measure's test sounds: the peak must stand this many standard deviations above the rest.
+ * Noise alone reaches ~4.1; sweeps heard faintly through noise still give ~15.
+ */
+export const DELAY_PROMINENCE_THRESHOLD = 8;
 
 /** No real round trip is shorter than this (s); a peak below it is the performance matching itself. */
 const MIN_DELAY = 0.002;
@@ -106,7 +120,22 @@ function weightByCoherence(re: Float64Array, im: Float64Array, powR: Float64Arra
   }
 }
 
-export function estimateDelay(reference: Float32Array, input: Float32Array, sampleRate: number, maxSeconds = 0.8): DelayEstimate | null {
+/**
+ * How the frequencies are weighted:
+ * - `coherence` (takes): finds faint leaked playback under a loud performance, which a plain
+ *   correlation would drown in. Needs many windows to judge coherence.
+ * - `phat` (Measure's test sounds): every frequency counts equally (whitening). The sweeps put
+ *   most of their energy low, so without it the correlation rings for milliseconds.
+ */
+export type DelayWeighting = 'coherence' | 'phat';
+
+export function estimateDelay(
+  reference: Float32Array,
+  input: Float32Array,
+  sampleRate: number,
+  maxSeconds = 0.8,
+  weighting: DelayWeighting = 'coherence',
+): DelayEstimate | null {
   const factor = Math.max(1, Math.floor(sampleRate / ANALYSIS_RATE));
   const rate = sampleRate / factor;
   const ref = decimate(reference, factor);
@@ -155,20 +184,35 @@ export function estimateDelay(reference: Float32Array, input: Float32Array, samp
     }
   }
 
-  weightByCoherence(sumRe, sumIm, powR, powI);
+  if (weighting === 'coherence') weightByCoherence(sumRe, sumIm, powR, powI);
+  else {
+    for (let f = 0; f < size; f++) {
+      const w = 1 / (Math.hypot(sumRe[f], sumIm[f]) + 1e-20);
+      sumRe[f] *= w;
+      sumIm[f] *= w;
+    }
+  }
   fft(sumRe, sumIm, true);
   const corr = sumRe; // c[k] = Σ r[n]·i[n + k]
 
   const minLag = Math.ceil(MIN_DELAY * rate);
   let peak = minLag;
   for (let k = minLag + 1; k <= maxLag; k++) if (corr[k] > corr[peak]) peak = k;
-  // The next-highest peak away from this one (±2 ms): how much the winner stands out.
+  // Two ways the peak can stand out (see DelayEstimate): over the next-highest peak, and over
+  // the correlation's background level.
   const guard = Math.ceil(0.002 * rate);
   let runnerUp = 0;
+  let sumSq = 0;
+  let count = 0;
   for (let k = minLag; k <= maxLag; k++) {
-    if (Math.abs(k - peak) > guard) runnerUp = Math.max(runnerUp, Math.abs(corr[k]));
+    if (Math.abs(k - peak) <= guard) continue;
+    runnerUp = Math.max(runnerUp, Math.abs(corr[k]));
+    sumSq += corr[k] * corr[k];
+    count += 1;
   }
+  const rms = count > 0 ? Math.sqrt(sumSq / count) : 0;
   const confidence = runnerUp > 0 ? corr[peak] / runnerUp : 0;
+  const prominence = rms > 0 ? corr[peak] / rms : 0;
 
   // Parabolic interpolation between the samples around the peak for sub-sample precision.
   let offset = 0;
@@ -181,5 +225,5 @@ export function estimateDelay(reference: Float32Array, input: Float32Array, samp
   }
   // Each decimated sample averages `factor` input samples centred half a block late in both
   // signals alike, so the lag needs no correction for that.
-  return { seconds: (peak + offset) / rate, confidence };
+  return { seconds: (peak + offset) / rate, confidence, prominence };
 }

@@ -7,8 +7,8 @@ import { markReloadUnsafe } from '../lib/reloadGuard';
 import { readStoredString, writeStoredString } from '../lib/safeStorage';
 import { setAudioSessionType } from '../lib/webAudio';
 import { encodeOpusInWorker } from '../lib/stems/opusEncodeClient';
-import { DELAY_CONFIDENCE_THRESHOLD } from '../lib/stems/delayEstimate';
-import { assembleTake, clampTakeStart, dbToGain, estimateLatencySeconds, measureRoundTrip, normalizationGainDb, reportedRoundTrip } from '../lib/stems/recordTake';
+import { DELAY_PROMINENCE_THRESHOLD } from '../lib/stems/delayEstimate';
+import { assembleTake, clampTakeStart, dbToGain, estimateLatencySeconds, isClearCalibration, measureRoundTrip, normalizationGainDb, reportedRoundTrip } from '../lib/stems/recordTake';
 import { computeWaveformPeaks } from '../utils/waveform';
 import { STEM_WAVEFORM_BARS } from './useSongStems';
 
@@ -260,18 +260,21 @@ export function useStemRecording({ playerRef, transpose, speed, defaultLabel, sa
     setError(null);
     try {
       const { best, inputPeak } = await player.measureLatency();
-      if (best && best.confidence >= DELAY_CONFIDENCE_THRESHOLD) {
+      if (best && isClearCalibration(best)) {
         setCalibrationMs((best.seconds - reportedRoundTrip(player.latencyParts())) * 1000);
         return;
       }
       const settings = streamRef.current?.getAudioTracks()[0]?.getSettings();
       console.warn('[StemRecording] Measurement failed', { best, inputPeak, settings });
+      // The numbers help tell what went wrong when someone reports it.
+      const peakDb = inputPeak > 0 ? Math.round(20 * Math.log10(inputPeak)) : -Infinity;
+      const details = ` (mic peak ${Number.isFinite(peakDb) ? `${peakDb} dB` : 'silent'}, match ${best ? best.prominence.toFixed(1) : '–'} of ${DELAY_PROMINENCE_THRESHOLD} needed, echo cancellation ${settings?.echoCancellation === undefined ? 'unknown' : settings.echoCancellation ? 'on' : 'off'})`;
       if (settings?.echoCancellation === true) {
-        setError('The browser kept echo cancellation on, which removes the test sounds from the recording. Measuring isn’t possible here; use the Sync slider on a take instead.');
+        setError(`The browser kept echo cancellation on, which removes the test sounds from the recording. Use the Sync slider on a take instead.${details}`);
       } else if (inputPeak < 0.003) {
-        setError('The microphone heard nothing. With headphones, hold an earbud right against their microphone while measuring; without, turn the volume up.');
+        setError(`The microphone heard nothing. With headphones, hold an earbud right against their microphone while measuring; without, turn the volume up.${details}`);
       } else {
-        setError(`The test sounds weren’t clear enough (match ${best ? best.confidence.toFixed(1) : '–'} of ${DELAY_CONFIDENCE_THRESHOLD} needed). Hold the earbud closer to the microphone, or try somewhere quieter.`);
+        setError(`The test sounds weren’t clear enough. Hold the earbud closer to the microphone, or try somewhere quieter.${details}`);
       }
     } catch (err) {
       console.error('[StemRecording] Latency measurement failed:', err);

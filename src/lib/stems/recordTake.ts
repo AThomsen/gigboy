@@ -5,7 +5,7 @@
  * Audio so it can be tested in node.
  */
 
-import { DELAY_CONFIDENCE_THRESHOLD, estimateDelay, type DelayEstimate } from './delayEstimate';
+import { DELAY_CONFIDENCE_THRESHOLD, DELAY_PROMINENCE_THRESHOLD, estimateDelay, type DelayEstimate, type DelayWeighting } from './delayEstimate';
 
 /** Input frames as captured: contiguous, recorded while the song played from `position`. */
 export interface InputBatch {
@@ -184,12 +184,22 @@ export interface RoundTripAnalysis {
 }
 
 /** Matches what was played against what the microphone heard (see delayEstimate.ts). */
-export function analyzeRoundTrip(input: InputBatch[], reference: ReferenceBatch[], sampleRate: number): RoundTripAnalysis {
+export function analyzeRoundTrip(
+  input: InputBatch[],
+  reference: ReferenceBatch[],
+  sampleRate: number,
+  weighting: DelayWeighting = 'coherence',
+): RoundTripAnalysis {
   const aligned = alignOnClock(input, reference);
   if (!aligned) return { best: null, inputPeak: 0 };
   let inputPeak = 0;
   for (let i = 0; i < aligned.input.length; i++) inputPeak = Math.max(inputPeak, Math.abs(aligned.input[i]));
-  return { best: estimateDelay(aligned.reference, aligned.input, sampleRate), inputPeak };
+  return { best: estimateDelay(aligned.reference, aligned.input, sampleRate, 0.8, weighting), inputPeak };
+}
+
+/** Whether a measurement of Measure's test sounds (analysed with `phat`) can be trusted. */
+export function isClearCalibration(estimate: DelayEstimate | null): boolean {
+  return estimate !== null && estimate.prominence >= DELAY_PROMINENCE_THRESHOLD;
 }
 
 /**
