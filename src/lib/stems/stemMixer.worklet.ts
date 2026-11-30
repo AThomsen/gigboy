@@ -8,6 +8,7 @@ import { createMixState, MAX_BUSES, removeStem, renderBlock, setStem, type LoopR
 // Minimal AudioWorkletGlobalScope typings (not part of TypeScript's DOM lib).
 declare const sampleRate: number;
 declare const currentTime: number;
+declare const currentFrame: number;
 declare class AudioWorkletProcessor {
   readonly port: MessagePort;
   constructor(options?: unknown);
@@ -51,8 +52,19 @@ export interface MixerInput {
   /** Song position (stem samples, fractional) at the batch's first frame. */
   position: number;
   speed: number;
+  /** Audio-clock frame (AudioWorkletGlobalScope.currentFrame) of the batch's first frame. */
+  frame: number;
   frames: Float32Array;
 }
+
+/** A batch of what the player sent to the speakers (the stem-tap processor), on the same clock. */
+export interface TapReference {
+  type: 'reference';
+  frame: number;
+  frames: Float32Array;
+}
+
+export type TapMessage = TapReference | MixerRecordStopped;
 
 /** Sent after `record: off`, once the last input batch has been sent. */
 export interface MixerRecordStopped {
@@ -90,6 +102,7 @@ class StemMixerProcessor extends AudioWorkletProcessor {
   private batchLength = 0;
   private batchPosition = 0;
   private batchSpeed = 100;
+  private batchFrame = 0;
 
   constructor() {
     super();
@@ -197,6 +210,7 @@ class StemMixerProcessor extends AudioWorkletProcessor {
       type: 'input',
       position: this.batchPosition,
       speed: this.batchSpeed,
+      frame: this.batchFrame,
       frames: this.batch.subarray(0, this.batchLength).slice(),
     };
     this.port.postMessage(message, [message.frames.buffer]);
@@ -212,6 +226,7 @@ class StemMixerProcessor extends AudioWorkletProcessor {
     if (this.batchLength === 0) {
       this.batchPosition = position;
       this.batchSpeed = speed;
+      this.batchFrame = currentFrame;
     }
     const scale = 1 / input.length;
     for (let i = 0; i < frames; i++) {
@@ -267,3 +282,54 @@ class StemMixerProcessor extends AudioWorkletProcessor {
 }
 
 registerProcessor('stem-mixer', StemMixerProcessor);
+
+/**
+ * Records what the player sends to the speakers (every bus, after its pitch shifter) while a part
+ * is recorded. Matched against the microphone, it gives the real round-trip delay (delayEstimate.ts).
+ * Outputs silence; it is connected to the destination only so the graph keeps running it.
+ */
+class StemTapProcessor extends AudioWorkletProcessor {
+  private recording = false;
+  private batch = new Float32Array(INPUT_BATCH);
+  private length = 0;
+  private frame = 0;
+
+  constructor() {
+    super();
+    this.port.onmessage = (event: MessageEvent<{ type: 'record'; on: boolean }>) => {
+      if (event.data.type !== 'record') return;
+      if (!event.data.on) {
+        this.flush();
+        this.port.postMessage({ type: 'recordStopped' } satisfies MixerRecordStopped);
+      }
+      this.recording = event.data.on;
+      this.length = 0;
+    };
+  }
+
+  private flush(): void {
+    if (this.length === 0) return;
+    const message: TapReference = { type: 'reference', frame: this.frame, frames: this.batch.slice(0, this.length) };
+    this.port.postMessage(message, [message.frames.buffer]);
+    this.length = 0;
+  }
+
+  process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
+    for (const channel of outputs[0] ?? []) channel.fill(0);
+    if (!this.recording) return true;
+    const input = inputs[0] ?? [];
+    const frames = input[0]?.length ?? outputs[0]?.[0]?.length ?? 128;
+    if (this.length + frames > this.batch.length) this.flush();
+    if (this.length === 0) this.frame = currentFrame;
+    const scale = input.length > 0 ? 1 / input.length : 0;
+    for (let i = 0; i < frames; i++) {
+      let sum = 0;
+      for (let c = 0; c < input.length; c++) sum += input[c][i];
+      this.batch[this.length + i] = sum * scale;
+    }
+    this.length += frames;
+    return true;
+  }
+}
+
+registerProcessor('stem-tap', StemTapProcessor);

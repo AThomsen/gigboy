@@ -34,7 +34,7 @@ Record a take straight from the song page, or **Upload file** to add one you alr
 When a song has stems, **Record part** in the Stems panel lets any band member record their own part while the other stems play. Recording starts from the playhead; press **Stop** (or the play button) to end the take.
 
 - **Wear headphones**, so the stems don't end up in your recording.
-- The take is placed in sync automatically. If it still sounds early or late on your device, use **Measure**: it plays a few clicks over the speaker and listens for them, so unplug headphones first. You can also adjust by 5 ms at a time. The correction is remembered on this device.
+- The take is put in sync automatically. Gigboy listens for the stems in your recording: from a speaker, or the little that leaks out of headphones. When it hears them, the take is synced exactly and the delay is remembered for that microphone. When it doesn't (closed headphones), it uses what it remembered, or an estimate the first time. To measure up front, use **Measure**: it plays a few short sweeps over the speaker and listens for them, so unplug headphones first. The delay is kept separately for each microphone, so AirPods and the phone's own microphone each get their own.
 - Listen back before saving. Use the **Sync** slider if the take needs moving, then **Save part**, **Retake** or **Discard**.
 - Choose **Band** to share the part, or **Only me** to keep it to yourself. You can change this later with the pencil button on your part, where you can also rename it and move it in time.
 - Parts are levelled automatically when they play, so a quiet take isn't lost under the stems.
