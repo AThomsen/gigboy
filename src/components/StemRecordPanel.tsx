@@ -107,11 +107,16 @@ export default function StemRecordPanel({ recording, playerRef, speed }: Props) 
               className="stems-btn stems-btn--quiet"
               onClick={() => void recording.measureLatency()}
               disabled={busy}
-              title="Plays clicks over the speaker and listens for them: unplug headphones first"
+              title="Plays short sweeps and listens for them. With headphones, hold an earbud against their microphone"
             >
               <Gauge size={14} /> {recording.measuring ? 'Listening…' : 'Measure'}
             </button>
           </div>
+          <p className="stems-hint">
+            {recording.measuring
+              ? 'Playing test sounds… With headphones, hold an earbud right against their microphone now.'
+              : 'Measure plays short test sounds. With headphones, hold an earbud against their microphone while it listens.'}
+          </p>
         </>
       )}
 

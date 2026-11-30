@@ -176,14 +176,28 @@ export function alignOnClock(input: InputBatch[], reference: ReferenceBatch[]): 
   return { input: place(tagged), reference: place(reference) };
 }
 
+export interface RoundTripAnalysis {
+  /** The best match, trusted or not (null: too little audio to compare). */
+  best: DelayEstimate | null;
+  /** Loudest input sample: tells "heard nothing" from "heard something unclear". */
+  inputPeak: number;
+}
+
+/** Matches what was played against what the microphone heard (see delayEstimate.ts). */
+export function analyzeRoundTrip(input: InputBatch[], reference: ReferenceBatch[], sampleRate: number): RoundTripAnalysis {
+  const aligned = alignOnClock(input, reference);
+  if (!aligned) return { best: null, inputPeak: 0 };
+  let inputPeak = 0;
+  for (let i = 0; i < aligned.input.length; i++) inputPeak = Math.max(inputPeak, Math.abs(aligned.input[i]));
+  return { best: estimateDelay(aligned.reference, aligned.input, sampleRate), inputPeak };
+}
+
 /**
  * The real round trip from the speakers back into the microphone, found in a take (or in the
  * calibration sweeps) by matching what was played against what was heard. Null when the
  * microphone didn't pick up enough of the playback to be sure.
  */
 export function measureRoundTrip(input: InputBatch[], reference: ReferenceBatch[], sampleRate: number): DelayEstimate | null {
-  const aligned = alignOnClock(input, reference);
-  if (!aligned) return null;
-  const estimate = estimateDelay(aligned.reference, aligned.input, sampleRate);
-  return estimate && estimate.confidence >= DELAY_CONFIDENCE_THRESHOLD ? estimate : null;
+  const { best } = analyzeRoundTrip(input, reference, sampleRate);
+  return best && best.confidence >= DELAY_CONFIDENCE_THRESHOLD ? best : null;
 }

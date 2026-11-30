@@ -7,6 +7,7 @@ import { markReloadUnsafe } from '../lib/reloadGuard';
 import { readStoredString, writeStoredString } from '../lib/safeStorage';
 import { setAudioSessionType } from '../lib/webAudio';
 import { encodeOpusInWorker } from '../lib/stems/opusEncodeClient';
+import { DELAY_CONFIDENCE_THRESHOLD } from '../lib/stems/delayEstimate';
 import { assembleTake, clampTakeStart, dbToGain, estimateLatencySeconds, measureRoundTrip, normalizationGainDb, reportedRoundTrip } from '../lib/stems/recordTake';
 import { computeWaveformPeaks } from '../utils/waveform';
 import { STEM_WAVEFORM_BARS } from './useSongStems';
@@ -258,12 +259,20 @@ export function useStemRecording({ playerRef, transpose, speed, defaultLabel, sa
     setMeasuring(true);
     setError(null);
     try {
-      const measured = await player.measureLatency();
-      if (measured === null) {
-        setError("Couldn't hear the test sounds clearly. Unplug headphones, turn the volume up and try again somewhere quiet.");
+      const { best, inputPeak } = await player.measureLatency();
+      if (best && best.confidence >= DELAY_CONFIDENCE_THRESHOLD) {
+        setCalibrationMs((best.seconds - reportedRoundTrip(player.latencyParts())) * 1000);
         return;
       }
-      setCalibrationMs((measured.seconds - reportedRoundTrip(player.latencyParts())) * 1000);
+      const settings = streamRef.current?.getAudioTracks()[0]?.getSettings();
+      console.warn('[StemRecording] Measurement failed', { best, inputPeak, settings });
+      if (settings?.echoCancellation === true) {
+        setError('The browser kept echo cancellation on, which removes the test sounds from the recording. Measuring isn’t possible here; use the Sync slider on a take instead.');
+      } else if (inputPeak < 0.003) {
+        setError('The microphone heard nothing. With headphones, hold an earbud right against their microphone while measuring; without, turn the volume up.');
+      } else {
+        setError(`The test sounds weren’t clear enough (match ${best ? best.confidence.toFixed(1) : '–'} of ${DELAY_CONFIDENCE_THRESHOLD} needed). Hold the earbud closer to the microphone, or try somewhere quieter.`);
+      }
     } catch (err) {
       console.error('[StemRecording] Latency measurement failed:', err);
       setError("Couldn't measure the latency.");
