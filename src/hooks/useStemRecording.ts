@@ -79,6 +79,7 @@ export function useStemRecording({ playerRef, transpose, speed, defaultLabel, sa
   const [measuring, setMeasuring] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const measureAbortRef = useRef<AbortController | null>(null);
   const unavailable = getMicrophoneUnavailableReason();
 
   const setCalibrationMs = useCallback((ms: number) => {
@@ -259,7 +260,10 @@ export function useStemRecording({ playerRef, transpose, speed, defaultLabel, sa
     setMeasuring(true);
     setError(null);
     try {
-      const { best, inputPeak } = await player.measureLatency();
+      const abort = new AbortController();
+      measureAbortRef.current = abort;
+      const { best, inputPeak, cancelled } = await player.measureLatency(abort.signal);
+      if (cancelled) return;
       if (best && isClearCalibration(best)) {
         setCalibrationMs((best.seconds - reportedRoundTrip(player.latencyParts())) * 1000);
         return;
@@ -280,9 +284,15 @@ export function useStemRecording({ playerRef, transpose, speed, defaultLabel, sa
       console.error('[StemRecording] Latency measurement failed:', err);
       setError("Couldn't measure the latency.");
     } finally {
+      measureAbortRef.current = null;
       setMeasuring(false);
     }
   }, [playerRef, setCalibrationMs]);
+
+  /** Stops a measurement under way; nothing is changed. */
+  const cancelMeasure = useCallback(() => {
+    measureAbortRef.current?.abort();
+  }, []);
 
   /** Total latency the next take is corrected by, in ms (what the browser reports + calibration). */
   const latencyMs = (() => {
@@ -312,6 +322,7 @@ export function useStemRecording({ playerRef, transpose, speed, defaultLabel, sa
     discard,
     save,
     measureLatency,
+    cancelMeasure,
   };
 }
 

@@ -238,6 +238,14 @@ export class StemPlayer {
 
   constructor(private readonly callbacks: StemPlayerCallbacks = {}) {}
 
+  /** While measuring, the transport runs silently underneath; the UI keeps showing where it was. */
+  private measuring = false;
+
+  /** Position, playing and buffering callbacks, held back while measuring. */
+  private get transport(): StemPlayerCallbacks {
+    return this.measuring ? {} : this.callbacks;
+  }
+
   /**
    * Opens every stem (downloading and caching it on first use) and prepares the mixer. Returns
    * the ids of stems that couldn't be opened or don't share the other stems' sample rate.
@@ -706,22 +714,28 @@ export class StemPlayer {
    * other stems silent: over the speaker, or with headphones an earbud held to their microphone.
    * Plays from the current position. Returns the match and how loud the microphone heard it.
    */
-  async measureLatency(): Promise<RoundTripAnalysis> {
+  async measureLatency(signal?: AbortSignal): Promise<RoundTripAnalysis & { cancelled?: boolean }> {
     if (!this.mic || !this.ctx) throw new Error('The microphone is not armed.');
     const rate = this.stemRate;
     if (this.playing) this.pause();
     const start = this.positionSamples;
-    const signal = calibrationSignal(rate);
+    const sounds = calibrationSignal(rate);
     const mix = this.mix;
+    this.measuring = true;
     this.setMix([...mix.map((lane) => ({ ...lane, muted: true, solo: false })), { id: CALIBRATION_ID, volume: 1, muted: false, solo: false }]);
     // On bus 0, which already has its shifter if any: a new bus's shifter could arrive mid-measurement.
-    this.addLocalStem(CALIBRATION_ID, { channels: [signal], startSeconds: start / rate, recordTranspose: 0 });
+    this.addLocalStem(CALIBRATION_ID, { channels: [sounds], startSeconds: start / rate, recordTranspose: 0 });
     try {
       this.startRecording();
       this.play();
-      await new Promise((resolve) => setTimeout(resolve, (signal.length / rate) * 1000 + 900));
+      // Runs until the test sounds are done, or until cancelled.
+      const cancelled = await new Promise<boolean>((resolve) => {
+        const timer = setTimeout(() => resolve(false), (sounds.length / rate) * 1000 + 900);
+        signal?.addEventListener('abort', () => { clearTimeout(timer); resolve(true); }, { once: true });
+      });
       this.pause();
       const input = await this.stopRecording();
+      if (cancelled) return { best: null, inputPeak: 0, cancelled: true };
       return input ? analyzeRoundTrip(input.batches, input.reference, input.inputRate, 'phat') : { best: null, inputPeak: 0 };
     } finally {
       this.captured = null;
@@ -729,6 +743,8 @@ export class StemPlayer {
       this.removeLocalStem(CALIBRATION_ID);
       this.setMix(mix);
       this.seek(start / rate);
+      this.measuring = false;
+      this.callbacks.onPosition?.(start / rate);
     }
   }
 
@@ -743,7 +759,7 @@ export class StemPlayer {
     const restart = !this.loop && this.positionSamples >= this.totalSamples;
     if (restart) this.setLocalPosition(0);
     this.playing = true;
-    this.callbacks.onPlayingChange?.(true);
+    this.transport.onPlayingChange?.(true);
     if (this.contextRan && (ctx.state !== 'running' || this.isStalled(ctx, PLAY_STALL_MS))) {
       // It ran before and has stopped since: suspended in the background, interrupted by another
       // app, or stopped by iOS while the screen was locked (still claiming to be running, with a
@@ -765,7 +781,7 @@ export class StemPlayer {
     this.setLocalPosition(position);
     this.setBuffering(false);
     this.stopTicking();
-    this.callbacks.onPlayingChange?.(false);
+    this.transport.onPlayingChange?.(false);
   }
 
   seek(seconds: number): void {
@@ -836,7 +852,7 @@ export class StemPlayer {
       underrun: false,
       ended: false,
     };
-    this.callbacks.onPosition?.(position / this.stemRate);
+    this.transport.onPosition?.(position / this.stemRate);
   }
 
   private onMessage(message: MixerMessage): void {
@@ -869,8 +885,8 @@ export class StemPlayer {
       this.playing = false;
       this.stopTicking();
       this.setBuffering(false);
-      this.callbacks.onPlayingChange?.(false);
-      this.callbacks.onPosition?.(this.duration);
+      this.transport.onPlayingChange?.(false);
+      this.transport.onPosition?.(this.duration);
     }
     this.setBuffering(this.playing && report.underrun);
     this.refill();
@@ -883,7 +899,7 @@ export class StemPlayer {
       this.bufferingTimer = null;
       if (this.buffering) {
         this.buffering = false;
-        this.callbacks.onBuffering?.(false);
+        this.transport.onBuffering?.(false);
       }
       return;
     }
@@ -891,7 +907,7 @@ export class StemPlayer {
     this.bufferingTimer = setTimeout(() => {
       this.bufferingTimer = null;
       this.buffering = true;
-      this.callbacks.onBuffering?.(true);
+      this.transport.onBuffering?.(true);
     }, BUFFERING_GRACE_MS);
   }
 
@@ -1030,7 +1046,7 @@ export class StemPlayer {
     if (!this.playing) return;
     this.watchClock();
     if (!this.playing) return;
-    this.callbacks.onPosition?.(this.position);
+    this.transport.onPosition?.(this.position);
     if (typeof requestAnimationFrame === 'function') this.frame = requestAnimationFrame(this.tick);
   };
 
