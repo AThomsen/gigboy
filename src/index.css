@@ -5076,6 +5076,15 @@ input, select, textarea { font: inherit; color: var(--text); }
   opacity: .5;
 }
 
+/* A recorded part's effects, under its other settings. */
+.stems-effects {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
+  padding-top: var(--space-xs);
+  border-top: 1px solid var(--border);
+}
+
 /* Touch picker for speed and pitch: hold, drag up or down, release. */
 .hold-picker {
   position: relative;

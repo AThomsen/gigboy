@@ -468,12 +468,12 @@ describe('StemPlayer coordinator', () => {
         part: { sampleRate: 48000, channels: 1, totalSamples: 48000 * 5, format: 'opus' },
       };
       const player = new StemPlayer();
-      const { failed } = await player.load([{ id: 'a', url: '/a' }, { id: 'part', url: '/p', startSeconds: 38, gainDb: 6 }]);
+      const { failed } = await player.load([{ id: 'a', url: '/a' }, { id: 'part', url: '/p', startSeconds: 38, gainDb: 6, effects: { compressor: 0.4 } }]);
       expect(failed).toEqual([]);
       expect(fake.retargeted).toEqual([['part', 44100]]);
       const config = sent('config')[0];
       expect(config.totalSamples).toBe(44100 * 43); // the part runs past the backing
-      expect(config.stems.find((st) => st.id === 'part')).toMatchObject({ startSample: 38 * 44100, totalSamples: 44100 * 5, bus: 0 });
+      expect(config.stems.find((st) => st.id === 'part')).toMatchObject({ startSample: 38 * 44100, totalSamples: 44100 * 5, bus: 0, effects: { compressor: 0.4 } });
       expect(config.stems.find((st) => st.id === 'part')!.baseGain).toBeCloseTo(Math.pow(10, 6 / 20));
       // Nothing of the part is needed near the start of the song.
       expect(fake.decodes.filter((d) => d.stemId === 'part')).toEqual([]);
@@ -522,6 +522,8 @@ describe('StemPlayer coordinator', () => {
 
       player.setStemStart('take', 0.5);
       expect(last(sent('layout'))).toEqual({ type: 'layout', stemId: 'take', startSample: 22050, bus: 0 });
+      player.setStemEffects('take', { reverb: 0.5 });
+      expect(last(sent('effects'))).toEqual({ type: 'effects', stemId: 'take', effects: { reverb: 0.5 } });
       player.removeLocalStem('take');
       expect(last(sent('removeStem'))).toEqual({ type: 'removeStem', stemId: 'take' });
       player.dispose();

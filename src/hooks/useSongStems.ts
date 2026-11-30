@@ -213,7 +213,10 @@ export function useSongStems({ bandId, songId }: Params) {
   /** Owner-only metadata change; the audio URL (and so the cached file) stays the same. */
   const updateStem = useCallback(
     async (stem: SongStem, patch: RecordedStemPatch) => {
-      setStems((prev) => prev.map((s) => (s.id === stem.id ? { ...s, ...patch } : s)));
+      // `effects: null` (all off) is how the server says "none"; locally that's no effects.
+      const { effects, ...rest } = patch;
+      const local: Partial<SongStem> = 'effects' in patch ? { ...rest, effects: effects ?? undefined } : rest;
+      setStems((prev) => prev.map((s) => (s.id === stem.id ? { ...s, ...local } : s)));
       try {
         const saved = await updateRecordedStem(bandId, songId, stem, patch);
         setStems((prev) => prev.map((s) => (s.id === stem.id ? saved : s)));

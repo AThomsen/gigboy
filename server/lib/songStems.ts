@@ -87,10 +87,25 @@ export function songStemToApi(row: SongStemRow, urlBase: string, uploader?: Stem
     recordTranspose: row.recordTranspose,
     recordSpeed: row.recordSpeed,
     gainDb: row.gainDb,
+    effects: row.effects ?? undefined,
     uploader: row.uploaderUserId
       ? removeNullish({ id: row.uploaderUserId, displayName: uploader?.displayName, avatar: uploader?.avatar })
       : undefined,
   });
+}
+
+/** Clamps a recorded part's effects to their ranges; all off (or invalid) becomes null. */
+export function parseStemEffects(raw: unknown): { popFilter?: boolean; deEsser?: number; compressor?: number; reverb?: number } | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const value = raw as Record<string, unknown>;
+  const amount = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(Math.min(1, Math.max(0, v)) * 100) / 100 : 0);
+  const effects = {
+    popFilter: value.popFilter === true,
+    deEsser: amount(value.deEsser),
+    compressor: amount(value.compressor),
+    reverb: amount(value.reverb),
+  };
+  return effects.popFilter || effects.deEsser > 0 || effects.compressor > 0 || effects.reverb > 0 ? effects : null;
 }
 
 /** Trims a free-text label; empty becomes null. */

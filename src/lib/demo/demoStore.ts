@@ -1299,7 +1299,7 @@ export function updateStem(bandId: string, songId: string, stemId: string, patch
   const list = state.stems[songId] ?? [];
   const stem = list.find((s) => s.id === stemId);
   if (!stem) throw new Error('Stem not found.');
-  Object.assign(stem, patch);
+  Object.assign(stem, { ...patch, effects: 'effects' in patch ? patch.effects ?? undefined : stem.effects });
   persist();
   return stem;
 }

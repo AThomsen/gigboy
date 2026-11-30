@@ -458,7 +458,7 @@ describe('SongView actions', () => {
       mocks.stems = [
         stem('s1', 'vocals'),
         part('p1', 'user-1', { label: 'Harmony', visibility: 'private' }),
-        part('p2', 'user-2'),
+        part('p2', 'user-2', { effects: { deEsser: 0.4, reverb: 0.3 } }),
       ];
       render(<SongView song={baseSong} bandId="band-1" />);
       fireEvent.click(screen.getByRole('button', { name: 'Show stems' }));
@@ -470,10 +470,16 @@ describe('SongView actions', () => {
       fireEvent.click(screen.getByRole('button', { name: "Anna's part settings" }));
       expect(screen.getByRole('slider', { name: "Anna's part volume" })).toBeTruthy();
       expect(screen.queryByRole('textbox', { name: 'Part name' })).toBeNull();
+      expect(screen.getByText(/Effects: S filter, reverb/)).toBeTruthy();
+      expect(screen.queryByRole('slider', { name: 'Reverb' })).toBeNull();
       // Your own part: name, sharing and sync too.
       fireEvent.click(screen.getByRole('button', { name: 'Harmony settings' }));
       expect(screen.getByRole('textbox', { name: 'Part name' })).toBeTruthy();
       expect(screen.getByRole('radio', { name: /Only me/ }).getAttribute('aria-checked')).toBe('true');
+      // …and the effects, which the whole band hears.
+      expect(screen.getByRole('button', { name: 'Pop filter' }).getAttribute('aria-pressed')).toBe('false');
+      expect((screen.getByRole('slider', { name: 'Compressor' }) as HTMLInputElement).value).toBe('0');
+      expect(screen.getByRole('slider', { name: 'S filter' })).toBeTruthy();
       expect(screen.getByRole('slider', { name: 'Move the part earlier or later' })).toBeTruthy();
     });
   });

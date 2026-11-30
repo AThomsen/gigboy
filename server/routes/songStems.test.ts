@@ -261,6 +261,12 @@ describe('recorded parts', () => {
     expect(res.json.stem).toMatchObject({ label: 'Take 2', nudgeMs: 1000, visibility: 'band' });
     expect(res.json.stem.downloadUrl).toBe(stem.downloadUrl); // metadata only: the cached audio stays valid
     expect((await patch(`${R}/${stem.id}`, 'viewer', { visibility: 'public' })).status).toBe(400);
+    // Effects: clamped, unknown keys dropped, and everyone gets them with the part.
+    const fx = await patch(`${R}/${stem.id}`, 'viewer', { effects: { popFilter: true, deEsser: 3, reverb: 0.255, evil: 'x' } });
+    expect(fx.json.stem.effects).toEqual({ popFilter: true, deEsser: 1, compressor: 0, reverb: 0.26 });
+    expect((await call('GET', R, 'editor')).json.stems.find((s: { id: string }) => s.id === stem.id).effects).toMatchObject({ popFilter: true });
+    expect((await patch(`${R}/${stem.id}`, 'viewer', { effects: { reverb: 0 } })).json.stem.effects).toBeUndefined();
+    expect((await patch(`${R}/${stem.id}`, 'editor', { effects: { reverb: 1 } })).status).toBe(403);
     expect((await patch(`${R}/${stem.id}`, 'editor', { label: 'Mine now' })).status).toBe(403);
     expect((await call('GET', R, 'editor')).json.stems.map((s: { id: string }) => s.id)).toContain(stem.id);
   });
