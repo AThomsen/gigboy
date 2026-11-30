@@ -7,6 +7,7 @@ import { NUDGE_RANGE_MS, TAKE_STEM_ID, useStemRecording } from '../hooks/useStem
 import { useAuth } from '../context/AuthContext';
 import StemRecordPanel from './StemRecordPanel';
 import HoldPicker from './HoldPicker';
+import { hasEffects, sanitizeEffects, type StemEffectSettings } from '../lib/stems/stemEffects';
 import { useScreenWakeLock } from '../hooks/useScreenWakeLock';
 import { FULL_MIX_STEMS, STEM_IMPORT_ACCEPT, stemColor } from '../lib/stemImport';
 import { MAX_SPEED_PERCENT, MAX_TRANSPOSE, MIN_SPEED_PERCENT, normalizeLoop, StemPlayer, type LaneMix } from '../lib/stemPlayer';
@@ -152,15 +153,92 @@ function partStyle(startSeconds: number, lengthSeconds: number, duration: number
   };
 }
 
-/** Owner controls of a saved recorded part: name, who hears it, sync nudge. */
+/** Which effects a part has, for everyone else: "S filter, reverb". */
+function effectsSummary(effects: StemEffectSettings | undefined): string {
+  if (!effects || !hasEffects(effects)) return '';
+  return [
+    effects.popFilter && 'pop filter',
+    (effects.deEsser ?? 0) > 0 && 'S filter',
+    (effects.compressor ?? 0) > 0 && 'compressor',
+    (effects.reverb ?? 0) > 0 && 'reverb',
+  ].filter(Boolean).join(', ');
+}
+
+/**
+ * A recorded part's effects. Changes are heard right away; they're saved when a slider is let
+ * go (or the pop filter is toggled), so dragging doesn't send a request per step.
+ */
+function EffectsEditor({
+  effects,
+  onPreview,
+  onCommit,
+}: {
+  effects: StemEffectSettings | undefined;
+  onPreview: (effects: StemEffectSettings) => void;
+  onCommit: (effects: StemEffectSettings) => void;
+}) {
+  const [draft, setDraft] = useState<StemEffectSettings>(effects ?? {});
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const change = (patch: StemEffectSettings, commit = false) => {
+    const next = { ...draftRef.current, ...patch };
+    setDraft(next);
+    onPreview(next);
+    if (commit) onCommit(next);
+  };
+  const commit = () => onCommit(draftRef.current);
+  const slider = (key: 'deEsser' | 'compressor' | 'reverb', label: string) => {
+    const value = Math.round((draft[key] ?? 0) * 100);
+    return (
+      <label className="stems-rec-nudge">
+        <span className="stems-hint">{label} {value > 0 ? `${value}%` : 'off'}</span>
+        <input
+          type="range"
+          min={0}
+          max={100}
+          step={1}
+          value={value}
+          onChange={(e) => change({ [key]: Number(e.target.value) / 100 })}
+          onPointerUp={commit}
+          onKeyUp={commit}
+          onBlur={commit}
+          aria-label={label}
+        />
+      </label>
+    );
+  };
+  return (
+    <div className="stems-effects" role="group" aria-label="Effects">
+      <div className="stems-rec-row">
+        <span className="stems-hint">Effects</span>
+        <button
+          type="button"
+          className={`stems-chip${draft.popFilter ? ' stems-chip--on' : ''}`}
+          aria-pressed={Boolean(draft.popFilter)}
+          onClick={() => change({ popFilter: !draft.popFilter }, true)}
+          title="Cuts low thumps from p, b and handling noise"
+        >
+          Pop filter
+        </button>
+      </div>
+      {slider('deEsser', 'S filter')}
+      {slider('compressor', 'Compressor')}
+      {slider('reverb', 'Reverb')}
+    </div>
+  );
+}
+
+/** Owner controls of a saved recorded part: name, who hears it, sync nudge, effects. */
 function RecordedStemEditor({
   stem,
   onUpdate,
   onNudgePreview,
+  onEffectsPreview,
 }: {
   stem: SongStem;
   onUpdate: (patch: RecordedStemPatch) => void;
   onNudgePreview: (nudgeMs: number) => void;
+  onEffectsPreview: (effects: StemEffectSettings) => void;
 }) {
   const [label, setLabel] = useState(stem.label ?? '');
   const [nudge, setNudge] = useState(stem.nudgeMs ?? 0);
@@ -207,6 +285,14 @@ function RecordedStemEditor({
         value={nudge}
         onChange={(v) => { setNudge(v); onNudgePreview(v); }}
         onCommit={commitNudge}
+      />
+      <EffectsEditor
+        effects={stem.effects}
+        onPreview={onEffectsPreview}
+        onCommit={(effects) => {
+          const next = sanitizeEffects(effects);
+          if (JSON.stringify(next) !== JSON.stringify(sanitizeEffects(stem.effects))) onUpdate({ effects: next });
+        }}
       />
     </div>
   );
@@ -388,6 +474,7 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, chartT
         startSeconds: stemStartSeconds(s),
         recordTranspose: s.recordTranspose ?? 0,
         gainDb: s.gainDb ?? 0,
+        effects: s.effects ?? null,
       })), (loaded, total) => {
         if (!cancelled) setLoadProgress({ loaded, total });
       })
@@ -444,11 +531,22 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, chartT
     playerRef.current?.setMix([...Object.values(mix), ...(recording.take ? [takeLane] : [])]);
   }, [mix, duration, recording.take, takeLane]);
 
-  // A recorded part's nudge can change without a reload (here or by its owner): move it.
+  // A recorded part's nudge and effects can change without a reload: pass them on. Effects are
+  // only re-sent when they changed, as that restarts the part's reverb.
+  const sentEffectsRef = useRef(new Map<string, string>());
   useEffect(() => {
     const player = playerRef.current;
     if (!player || duration <= 0) return;
-    for (const stem of stems) if (isRecordedStem(stem)) player.setStemStart(stem.id, stemStartSeconds(stem));
+    for (const stem of stems) {
+      if (!isRecordedStem(stem)) continue;
+      player.setStemStart(stem.id, stemStartSeconds(stem));
+      const effects = sanitizeEffects(stem.effects);
+      const key = JSON.stringify(effects);
+      if (sentEffectsRef.current.get(stem.id) !== key) {
+        sentEffectsRef.current.set(stem.id, key);
+        player.setStemEffects(stem.id, effects);
+      }
+    }
   }, [stems, duration]);
 
   useEffect(() => {
@@ -877,7 +975,10 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, chartT
               {expanded && (
                 <div className="stems-lane-more">
                   {recorded && stem.uploader?.displayName && (
-                    <p className="stems-hint">Recorded by {stem.uploader.displayName}{stem.visibility === 'private' ? ', only you hear it' : ''}</p>
+                    <p className="stems-hint">
+                      Recorded by {stem.uploader.displayName}{stem.visibility === 'private' ? ', only you hear it' : ''}
+                      {!mine && effectsSummary(stem.effects) && ` · Effects: ${effectsSummary(stem.effects)}`}
+                    </p>
                   )}
                   <div className="stems-lane-more-row">
                     <VolumeSlider title={title} volume={lane.volume} onChange={(volume) => updateLane(stem.id, { volume })} />
@@ -898,6 +999,11 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, chartT
                       stem={stem}
                       onUpdate={(patch) => void updateStem(stem, patch)}
                       onNudgePreview={(ms) => playerRef.current?.setStemStart(stem.id, stemStartSeconds({ ...stem, nudgeMs: ms }))}
+                      onEffectsPreview={(effects) => {
+                        const clean = sanitizeEffects(effects);
+                        sentEffectsRef.current.set(stem.id, JSON.stringify(clean));
+                        playerRef.current?.setStemEffects(stem.id, clean);
+                      }}
                     />
                   )}
                 </div>

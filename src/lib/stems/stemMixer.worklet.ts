@@ -3,7 +3,8 @@
  * thread (stemPlayer.ts) feeds it decoded chunks and transport commands over its port; it
  * reports the playhead, underruns and the end of the song back.
  */
-import { createMixState, MAX_BUSES, removeStem, renderBlock, setStem, type LoopRegion, type MixState } from './mixCore';
+import { createMixState, MAX_BUSES, removeStem, renderBlock, setStem, type LoopRegion, type MixState, type MixStem } from './mixCore';
+import { createEffectState, hasEffects, type StemEffectSettings } from './stemEffects';
 
 // Minimal AudioWorkletGlobalScope typings (not part of TypeScript's DOM lib).
 declare const sampleRate: number;
@@ -26,6 +27,8 @@ export interface MixerStemConfig {
   bus?: number;
   /** Fixed gain on top of the lane volume (a recorded part's normalization). */
   baseGain?: number;
+  /** A recorded part's effects. */
+  effects?: StemEffectSettings | null;
 }
 
 export type MixerCommand =
@@ -33,6 +36,8 @@ export type MixerCommand =
   | { type: 'addStem'; stem: MixerStemConfig; totalSamples: number }
   /** Moves a stem in time (a sync nudge) or to another bus; its decoded chunks stay valid. */
   | { type: 'layout'; stemId: string; startSample: number; bus: number }
+  /** Changes a recorded part's effects. */
+  | { type: 'effects'; stemId: string; effects: StemEffectSettings | null }
   /** Starts or stops sending microphone input (tagged with song positions) back. */
   | { type: 'record'; on: boolean }
   | { type: 'chunk'; stemId: string; index: number; channels: Float32Array[] }
@@ -132,6 +137,11 @@ class StemMixerProcessor extends AudioWorkletProcessor {
         }
         return;
       }
+      case 'effects': {
+        const stem = state.stems.get(cmd.stemId);
+        if (stem) this.applyEffects(cmd.stemId, stem, cmd.effects);
+        return;
+      }
       case 'record':
         if (!cmd.on) {
           this.flushInput();
@@ -155,7 +165,8 @@ class StemMixerProcessor extends AudioWorkletProcessor {
         for (const [id, gain] of Object.entries(cmd.gains)) {
           this.laneGains.set(id, gain);
           const stem = state.stems.get(id);
-          if (stem) stem.targetGain = gain * (this.baseGains.get(id) ?? 1);
+          // With effects, the normalisation is applied before them (preGain) instead.
+          if (stem) stem.targetGain = gain * (stem.fx ? 1 : (this.baseGains.get(id) ?? 1));
         }
         return;
       case 'master':
@@ -174,6 +185,8 @@ class StemMixerProcessor extends AudioWorkletProcessor {
       case 'seek':
         state.position = Math.max(0, Math.min(Math.floor(cmd.position), state.totalSamples));
         state.frac = 0;
+        // A reverb tail from where the song was doesn't belong where it is now.
+        for (const [id, stem] of state.stems) if (stem.fx) this.applyEffects(id, stem, stem.fx.settings);
         break;
       case 'loop':
         state.loop = cmd.loop;
@@ -190,17 +203,29 @@ class StemMixerProcessor extends AudioWorkletProcessor {
     const state = this.state;
     if (!state) return;
     const base = config.baseGain ?? 1;
-    const gain = (this.laneGains.get(config.id) ?? config.gain) * base;
+    const lane = this.laneGains.get(config.id) ?? config.gain;
     this.baseGains.set(config.id, base);
-    setStem(state, config.id, {
+    const stem: MixStem = {
       channels: config.channels,
       totalSamples: config.totalSamples,
       startSample: config.startSample ?? 0,
       bus: config.bus ?? 0,
       chunks: new Map(),
-      gain,
-      targetGain: gain,
-    });
+      gain: lane * base,
+      targetGain: lane * base,
+    };
+    setStem(state, config.id, stem);
+    if (config.effects) this.applyEffects(config.id, stem, config.effects);
+  }
+
+  /** Turns a stem's effects on, off or to new settings (fresh state: no old reverb tail). */
+  private applyEffects(id: string, stem: MixStem, effects: StemEffectSettings | null): void {
+    const base = this.baseGains.get(id) ?? 1;
+    const lane = this.laneGains.get(id) ?? stem.targetGain / (stem.fx ? 1 : base);
+    stem.fx = effects && hasEffects(effects) ? createEffectState(effects, sampleRate) : null;
+    stem.preGain = stem.fx ? base : 1;
+    stem.targetGain = lane * (stem.fx ? 1 : base);
+    stem.gain = stem.targetGain;
   }
 
   /** Sends the collected input frames back to the main thread. */

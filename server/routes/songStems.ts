@@ -9,6 +9,7 @@ import { localStorageAdapter } from '../storage/localStorageAdapter.js';
 import { extensionForAudioMimeType, streamStoredAudio } from '../lib/songRecordings.js';
 import {
   parseClampedNumber,
+  parseStemEffects,
   parseStemLabel,
   parseStemVisibility,
   parseWaveformBars,
@@ -307,6 +308,7 @@ bandSongStemsRouter.patch('/:id', async (req, res) => {
     }
     if ('nudgeMs' in body) patch.nudgeMs = parseClampedNumber(body.nudgeMs, -STEM_NUDGE_MAX_MS, STEM_NUDGE_MAX_MS, stem.nudgeMs);
     if ('gainDb' in body) patch.gainDb = parseClampedNumber(body.gainDb, -24, 40, stem.gainDb);
+    if ('effects' in body) patch.effects = parseStemEffects(body.effects);
     const [row] = Object.keys(patch).length
       ? await db.update(songStems).set(patch).where(eq(songStems.id, stem.id)).returning()
       : [stem];

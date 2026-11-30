@@ -1,5 +1,6 @@
 import { isDemoMode } from './demo/demoMode';
 import * as demoStore from './demo/demoStore';
+import type { StemEffectSettings } from './stems/stemEffects';
 
 /** One stem of a song: a time-aligned audio file played in the multitrack player. */
 export interface SongStem {
@@ -29,6 +30,8 @@ export interface SongStem {
   recordSpeed?: number;
   /** Playback gain (dB) that normalizes the part. */
   gainDb?: number;
+  /** Effects the owner set on a recorded part; everyone hears them. */
+  effects?: StemEffectSettings;
   uploader?: { id: string; displayName?: string; avatar?: string };
 }
 
@@ -47,7 +50,7 @@ export interface RecordedStemMeta {
   waveformBars: number[];
 }
 
-export type RecordedStemPatch = Partial<Pick<SongStem, 'label' | 'visibility' | 'nudgeMs' | 'gainDb'>>;
+export type RecordedStemPatch = Partial<Pick<SongStem, 'label' | 'visibility' | 'nudgeMs' | 'gainDb'>> & { effects?: StemEffectSettings | null };
 
 export function isRecordedStem(stem: SongStem): boolean {
   return stem.kind === 'recording';

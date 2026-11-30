@@ -1,0 +1,1 @@
+ALTER TABLE "song_stems" ADD COLUMN "effects" jsonb;

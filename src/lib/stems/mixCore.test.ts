@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { chunksAhead, createMixState, nextPosition, removeStem, renderBlock, setStem, type MixState } from './mixCore';
+import { createEffectState } from './stemEffects';
 import { openStreamDecoder } from './streamDecoder';
 
 const BLOCK = 128;
@@ -202,6 +203,20 @@ describe('recorded parts: offset stems and buses', () => {
     expect(bus1[1][5]).toBeCloseTo(0.5);
     renderBlock(state, l, r);
     expect(l[5]).toBeCloseTo(0.75);
+  });
+
+  it('runs a part through its effects: the normalisation before them, the volume after, the reverb past its end', () => {
+    const state = createMixState({ chunkSize: 4800, stemRate: 48000, outputRate: 48000 });
+    addStem(state, 'backing', 48000, () => 0);
+    addOffsetStem(state, 'part', 0, 480, () => 0.1); // a 10 ms burst
+    const part = state.stems.get('part')!;
+    part.fx = createEffectState({ reverb: 1 }, 48000);
+    part.preGain = 2;
+    part.gain = part.targetGain = 0.5;
+    state.playing = true;
+    const { left } = render(state, 100);
+    expect(left[100]).toBeCloseTo(0.1 * 2 * 0.5, 2); // dry: pre-gain, then volume
+    expect(Math.max(...left.slice(6000, 12000).map(Math.abs))).toBeGreaterThan(0.0005); // the tail rings on
   });
 
   it('lists an offset stem’s own chunks in play order', () => {
