@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { MutableRefObject } from 'react';
-import { Circle, Gauge, Headphones, Lock, Minus, Plus, RotateCcw, Save, Square, Trash2, Users, X } from 'lucide-react';
+import { Circle, Gauge, Headphones, Lock, Minus, Pause, Play, Plus, RotateCcw, Save, Square, Trash2, Users, X } from 'lucide-react';
 import type { StemPlayer } from '../lib/stemPlayer';
 import type { StemRecording } from '../hooks/useStemRecording';
 import { showConfirmToast } from '../utils/toastDialogs';
@@ -9,7 +9,12 @@ interface Props {
   recording: StemRecording;
   playerRef: MutableRefObject<StemPlayer | null>;
   speed: number;
+  /** Whether the stems are playing (the transport is far up the card; this panel has its own). */
+  playing: boolean;
 }
+
+/** Seconds of the song played before the take when listening back. */
+const LISTEN_LEAD_IN = 2;
 
 /** Live microphone level, drawn straight to the DOM every frame. */
 function InputMeter({ playerRef }: { playerRef: MutableRefObject<StemPlayer | null> }) {
@@ -39,7 +44,7 @@ function InputMeter({ playerRef }: { playerRef: MutableRefObject<StemPlayer | nu
   );
 }
 
-export default function StemRecordPanel({ recording, playerRef, speed }: Props) {
+export default function StemRecordPanel({ recording, playerRef, speed, playing }: Props) {
   const { phase, take } = recording;
   const panelRef = useRef<HTMLElement>(null);
   const opened = phase !== 'off' && phase !== 'arming';
@@ -52,6 +57,22 @@ export default function StemRecordPanel({ recording, playerRef, speed }: Props) 
 
   const isRecording = phase === 'recording';
   const busy = phase === 'processing' || phase === 'saving' || recording.measuring;
+
+  // Listen back from just before the take (from the playhead, if it's already inside the take).
+  const toggleListen = () => {
+    const player = playerRef.current;
+    if (!player) return;
+    if (player.isPlaying) {
+      player.pause();
+      return;
+    }
+    if (take) {
+      const start = take.startSample / take.sampleRate + take.nudgeMs / 1000;
+      const end = start + take.pcm.length / take.sampleRate;
+      if (player.position < start - LISTEN_LEAD_IN || player.position >= end) player.seek(Math.max(0, start - LISTEN_LEAD_IN));
+    }
+    player.play();
+  };
 
   const handleClose = async () => {
     if (take && !(await showConfirmToast('Discard the take you haven’t saved?', { confirmLabel: 'Discard' }))) return;
@@ -161,6 +182,15 @@ export default function StemRecordPanel({ recording, playerRef, speed }: Props) 
             </button>
           </div>
           <div className="stems-rec-row">
+            <button
+              type="button"
+              className="stems-btn"
+              onClick={toggleListen}
+              disabled={busy}
+              aria-label={playing ? 'Pause' : 'Listen to the take'}
+            >
+              {playing ? <Pause size={14} /> : <Play size={14} />} {playing ? 'Pause' : 'Listen'}
+            </button>
             <button type="button" className="stems-btn stems-btn--active" onClick={() => void recording.save()} disabled={busy}>
               <Save size={14} /> Save part
             </button>

@@ -901,7 +901,7 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, chartT
       </ul>
 
       {/* Opens where "Record part" was tapped, right under the lanes, where the new take appears. */}
-      <StemRecordPanel recording={recording} playerRef={playerRef} speed={speed} />
+      <StemRecordPanel recording={recording} playerRef={playerRef} speed={speed} playing={playing} />
 
       {error && <p className="stems-error" role="alert">{error}</p>}
       {importControls}
