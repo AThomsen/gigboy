@@ -3,6 +3,7 @@ import type { CSSProperties, KeyboardEvent, PointerEvent as ReactPointerEvent } 
 import { Minus, Pause, Play, Plus, Repeat, Trash2, Upload, X } from 'lucide-react';
 import type { SongStem } from '../lib/songStems';
 import type { SongStemsState } from '../hooks/useSongStems';
+import { useScreenWakeLock } from '../hooks/useScreenWakeLock';
 import { FULL_MIX_STEMS, STEM_IMPORT_ACCEPT, stemColor } from '../lib/stemImport';
 import { MAX_SPEED_PERCENT, MAX_TRANSPOSE, MIN_SPEED_PERCENT, normalizeLoop, StemPlayer, type LaneMix } from '../lib/stemPlayer';
 import { transposeChord } from '../utils/chordParser';
@@ -149,6 +150,8 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, chartT
   const playerRef = useRef<StemPlayer | null>(null);
 
   const [playing, setPlaying] = useState(false);
+  // A locked screen can stop the audio on iOS; keep it on while the stems play.
+  useScreenWakeLock(playing);
   const [buffering, setBuffering] = useState(false);
   const [duration, setDuration] = useState(0);
   const [loadProgress, setLoadProgress] = useState<{ loaded: number; total: number } | null>(null);
