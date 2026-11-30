@@ -45,6 +45,7 @@ import { extractPinnedLineIds } from '../lib/lineAnchor';
 import { clampScrollSeconds } from '../lib/songScroll';
 import { parsePause, pauseSeconds } from '../utils/scrollPause';
 import { formatDuration } from '../utils/duration';
+import { useScreenWakeLock } from '../hooks/useScreenWakeLock';
 
 const noop = () => {};
 // Space between a song and the next/previous one peeking in while swiping (see .concert-swipe-peek).
@@ -503,49 +504,8 @@ export default function ConcertModeView({
     });
   }, [songs.length]);
 
-  // Keep the screen awake for the duration of the show. The lock is released
-  // automatically by the browser when the tab is hidden, so re-acquire it on
-  // return (e.g. switching apps to check a text, then coming back mid-set).
-  useEffect(() => {
-    if (!('wakeLock' in navigator)) return;
-
-    let sentinel: WakeLockSentinel | null = null;
-    let cancelled = false;
-
-    const acquire = async () => {
-      if (sentinel) return;
-      try {
-        const lock = await navigator.wakeLock.request('screen');
-        if (cancelled) {
-          void lock.release();
-          return;
-        }
-        sentinel = lock;
-        // The browser auto-releases on tab-hide without firing our code; this keeps the
-        // ref honest so onVisibilityChange knows it needs to re-acquire.
-        lock.addEventListener('release', () => {
-          if (sentinel === lock) sentinel = null;
-        });
-      } catch {
-        // Wake lock can be denied (e.g. low battery, unsupported context) — ignore.
-      }
-    };
-
-    void acquire();
-
-    const onVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        void acquire();
-      }
-    };
-    document.addEventListener('visibilitychange', onVisibilityChange);
-
-    return () => {
-      cancelled = true;
-      document.removeEventListener('visibilitychange', onVisibilityChange);
-      void sentinel?.release();
-    };
-  }, []);
+  // Keep the screen awake for the duration of the show.
+  useScreenWakeLock();
 
   // Layout effect (not a regular effect): must resolve the target page for the new
   // song *before* the pagination-measuring layout effect below runs, since that effect
