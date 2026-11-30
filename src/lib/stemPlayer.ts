@@ -2,8 +2,9 @@ import { setAudioSessionType } from './webAudio';
 import { chunksAhead, MAX_BUSES, type LoopRegion as SampleLoop } from './stems/mixCore';
 import { StemDecoderClient } from './stems/stemDecoderProtocol';
 import { requestPersistentStorage } from './stems/stemCache';
-import type { MixerCommand, MixerMessage, MixerReport, MixerStemConfig } from './stems/stemMixer.worklet';
-import { assembleTake, measureLatencyFromClicks, type InputBatch, type LatencyParts } from './stems/recordTake';
+import type { MixerCommand, MixerMessage, MixerReport, MixerStemConfig, TapMessage } from './stems/stemMixer.worklet';
+import { measureRoundTrip, type InputBatch, type LatencyParts, type ReferenceBatch } from './stems/recordTake';
+import type { DelayEstimate } from './stems/delayEstimate';
 import type { StreamInfo } from './stems/streamDecoder';
 import { correctionSemitones, createPitchShifter } from './stems/pitchShift';
 import type { StretchNode } from 'signalsmith-stretch';
@@ -132,6 +133,8 @@ export interface LocalStem {
 /** Microphone input captured while recording, ready for stems/recordTake.ts. */
 export interface CapturedInput {
   batches: InputBatch[];
+  /** What was sent to the speakers meanwhile, on the same clock (for measuring the round trip). */
+  reference: ReferenceBatch[];
   inputRate: number;
   stemRate: number;
   latency: LatencyParts;
@@ -174,10 +177,34 @@ function isResamplable(info: StreamInfo): boolean {
   return info.format === 'opus';
 }
 
-/** Calibration clicks: count, spacing and lead-in (seconds). */
-const CALIBRATION_CLICKS = 8;
-const CALIBRATION_SPACING = 0.45;
+/** Calibration sweeps: count, spacing, length and lead-in (seconds). */
+const CALIBRATION_SWEEPS = 8;
+const CALIBRATION_SPACING = 0.6;
+const CALIBRATION_SWEEP = 0.25;
 const CALIBRATION_LEAD = 0.3;
+
+/**
+ * Exponential sine sweeps (200 Hz–8 kHz) with soft edges: they correlate to one sharp peak and
+ * come through phone speakers well, unlike clicks, whose shape a small speaker smears.
+ */
+function calibrationSignal(rate: number): Float32Array {
+  const out = new Float32Array(Math.round(rate * (CALIBRATION_LEAD + CALIBRATION_SWEEPS * CALIBRATION_SPACING)));
+  const length = Math.round(rate * CALIBRATION_SWEEP);
+  const f0 = 200;
+  const f1 = 8000;
+  const k = Math.log(f1 / f0);
+  const fade = Math.round(rate * 0.01);
+  for (let s = 0; s < CALIBRATION_SWEEPS; s++) {
+    const at = Math.round((CALIBRATION_LEAD + s * CALIBRATION_SPACING) * rate);
+    for (let i = 0; i < length; i++) {
+      const t = i / rate;
+      const phase = ((2 * Math.PI * f0 * CALIBRATION_SWEEP) / k) * (Math.exp((t / CALIBRATION_SWEEP) * k) - 1);
+      const edge = Math.min(1, i / fade, (length - i) / fade);
+      out[at + i] = 0.7 * edge * Math.sin(phase);
+    }
+  }
+  return out;
+}
 const CALIBRATION_ID = '__calibration';
 
 function createAudioContext(sampleRate: number): AudioContext {
@@ -225,7 +252,12 @@ export class StemPlayer {
   private mic: { stream: MediaStream; source: MediaStreamAudioSourceNode | null; analyser: AnalyserNode | null } | null = null;
   private levelBuffer: Float32Array<ArrayBuffer> | null = null;
   private captured: InputBatch[] | null = null;
+  private reference: ReferenceBatch[] | null = null;
+  /** Answers still due after `record: off` (mixer and tap). */
+  private stopsPending = 0;
   private recordStopped: (() => void) | null = null;
+  /** Records what goes to the speakers while recording (see stem-tap in the worklet). */
+  private tap: AudioWorkletNode | null = null;
   duration = 0;
 
   constructor(private readonly callbacks: StemPlayerCallbacks = {}) {}
@@ -308,9 +340,16 @@ export class StemPlayer {
       numberOfOutputs: MAX_BUSES,
       outputChannelCount: Array.from({ length: MAX_BUSES }, () => 2),
     });
-    for (let bus = 0; bus < MAX_BUSES; bus++) node.connect(ctx.destination, bus);
+    const tap = new AudioWorkletNode(ctx, 'stem-tap', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [1] });
+    tap.connect(ctx.destination); // silent; keeps the tap running
+    tap.port.onmessage = (event: MessageEvent<TapMessage>) => this.onTapMessage(event.data);
+    for (let bus = 0; bus < MAX_BUSES; bus++) {
+      node.connect(ctx.destination, bus);
+      node.connect(tap, bus, 0);
+    }
     node.port.onmessage = (event: MessageEvent<MixerMessage>) => this.onMessage(event.data);
     this.node = node;
+    this.tap = tap;
     this.connectMic();
 
     this.contextRan = ctx.state === 'running';
@@ -359,6 +398,7 @@ export class StemPlayer {
       this.node.disconnect();
       this.node = null;
     }
+    this.dropTap();
     this.dropShifters();
     if (this.mic) {
       this.mic.source = null;
@@ -473,7 +513,20 @@ export class StemPlayer {
     node.disconnect(ctx.destination, bus);
     node.connect(shifter, bus, 0);
     shifter.connect(ctx.destination);
+    // The tap hears what the speakers get: after the shifter.
+    if (this.tap) {
+      node.disconnect(this.tap, bus);
+      shifter.connect(this.tap);
+    }
     this.shiftLatency = await shifter.latency();
+  }
+
+  private dropTap(): void {
+    if (!this.tap) return;
+    this.tap.port.onmessage = null;
+    this.tap.port.close();
+    this.tap.disconnect();
+    this.tap = null;
   }
 
   private dropShifters(): void {
@@ -634,7 +687,9 @@ export class StemPlayer {
   startRecording(): void {
     if (!this.mic) throw new Error('The microphone is not armed.');
     this.captured = [];
+    this.reference = [];
     this.send({ type: 'record', on: true });
+    this.tap?.port.postMessage({ type: 'record', on: true });
   }
 
   get recording(): boolean {
@@ -644,52 +699,47 @@ export class StemPlayer {
   /** Stops capturing and returns what came in (null when not recording). */
   async stopRecording(): Promise<CapturedInput | null> {
     const batches = this.captured;
+    const reference = this.reference ?? [];
     if (!batches || !this.ctx) return null;
+    this.stopsPending = this.tap ? 2 : 1;
     const stopped = new Promise<void>((resolve) => {
       this.recordStopped = resolve;
       setTimeout(resolve, 500); // a stuck context never answers
     });
     this.send({ type: 'record', on: false });
+    this.tap?.port.postMessage({ type: 'record', on: false });
     await stopped;
     this.recordStopped = null;
     this.captured = null;
-    return { batches, inputRate: this.ctx.sampleRate, stemRate: this.stemRate, latency: this.latencyParts() };
+    this.reference = null;
+    return { batches, reference, inputRate: this.ctx.sampleRate, stemRate: this.stemRate, latency: this.latencyParts() };
   }
 
   /**
-   * Measures the round-trip latency with clicks played over the speaker and picked up by the
-   * microphone (no headphones). Plays from the current position with the other stems silent.
-   * Returns seconds, or null when the clicks weren't heard.
+   * Measures the round trip from the speakers back into the microphone with frequency sweeps
+   * (no headphones), the other stems silent. Plays from the current position. Null when the
+   * sweeps weren't heard clearly.
    */
-  async measureLatency(): Promise<number | null> {
+  async measureLatency(): Promise<DelayEstimate | null> {
     if (!this.mic || !this.ctx) throw new Error('The microphone is not armed.');
     const rate = this.stemRate;
-    const wasPlaying = this.playing;
-    if (wasPlaying) this.pause();
+    if (this.playing) this.pause();
     const start = this.positionSamples;
-    const click = new Float32Array(Math.round(rate * (CALIBRATION_LEAD + CALIBRATION_CLICKS * CALIBRATION_SPACING)));
-    const clicks: number[] = [];
-    for (let k = 0; k < CALIBRATION_CLICKS; k++) {
-      const at = Math.round((CALIBRATION_LEAD + k * CALIBRATION_SPACING) * rate);
-      clicks.push(start + at);
-      // 4 ms of a decaying 2 kHz burst: sharp onset, easy to find.
-      for (let i = 0; i < rate * 0.004; i++) click[at + i] = 0.9 * Math.sin((2 * Math.PI * 2000 * i) / rate) * (1 - i / (rate * 0.004));
-    }
+    const signal = calibrationSignal(rate);
     const mix = this.mix;
     this.setMix([...mix.map((lane) => ({ ...lane, muted: true, solo: false })), { id: CALIBRATION_ID, volume: 1, muted: false, solo: false }]);
     // On bus 0, which already has its shifter if any: a new bus's shifter could arrive mid-measurement.
-    this.addLocalStem(CALIBRATION_ID, { channels: [click], startSeconds: start / rate, recordTranspose: 0 });
+    this.addLocalStem(CALIBRATION_ID, { channels: [signal], startSeconds: start / rate, recordTranspose: 0 });
     try {
       this.startRecording();
       this.play();
-      await new Promise((resolve) => setTimeout(resolve, (click.length / rate) * 1000 + 600));
+      await new Promise((resolve) => setTimeout(resolve, (signal.length / rate) * 1000 + 900));
       this.pause();
       const input = await this.stopRecording();
-      if (!input) return null;
-      const take = assembleTake(input.batches, { inputRate: input.inputRate, stemRate: rate, latencySeconds: 0 });
-      return take ? measureLatencyFromClicks(take, clicks, rate) : null;
+      return input ? measureRoundTrip(input.batches, input.reference, input.inputRate) : null;
     } finally {
       this.captured = null;
+      this.reference = null;
       this.removeLocalStem(CALIBRATION_ID);
       this.setMix(mix);
       this.seek(start / rate);
@@ -771,6 +821,7 @@ export class StemPlayer {
     this.node?.port.close();
     this.node?.disconnect();
     this.node = null;
+    this.dropTap();
     this.dropShifters();
     this.client?.dispose();
     this.client = null;
@@ -805,14 +856,25 @@ export class StemPlayer {
   private onMessage(message: MixerMessage): void {
     if (this.disposed) return;
     if (message.type === 'input') {
-      this.captured?.push({ position: message.position, speed: message.speed, frames: message.frames });
+      this.captured?.push({ position: message.position, speed: message.speed, frame: message.frame, frames: message.frames });
       return;
     }
     if (message.type === 'recordStopped') {
-      this.recordStopped?.();
+      this.onRecordStopped();
       return;
     }
     this.onReport(message);
+  }
+
+  private onTapMessage(message: TapMessage): void {
+    if (this.disposed) return;
+    if (message.type === 'reference') this.reference?.push({ frame: message.frame, frames: message.frames });
+    else this.onRecordStopped();
+  }
+
+  private onRecordStopped(): void {
+    this.stopsPending -= 1;
+    if (this.stopsPending <= 0) this.recordStopped?.();
   }
 
   private onReport(report: MixerReport): void {

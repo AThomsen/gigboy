@@ -750,8 +750,6 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, chartT
         )}
       </fieldset>
 
-      <StemRecordPanel recording={recording} playerRef={playerRef} speed={speed} />
-
       <ul className="stems-lanes">
         {stems.map((stem) => {
           const lane = mix[stem.id] ?? defaultMix(stem);
@@ -901,6 +899,9 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, chartT
           );
         })()}
       </ul>
+
+      {/* Opens where "Record part" was tapped, right under the lanes, where the new take appears. */}
+      <StemRecordPanel recording={recording} playerRef={playerRef} speed={speed} />
 
       {error && <p className="stems-error" role="alert">{error}</p>}
       {importControls}

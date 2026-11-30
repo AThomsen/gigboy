@@ -9,6 +9,7 @@ const fake = vi.hoisted(() => ({
   ctx: null as null | { currentTime: number },
   port: null as null | { onmessage: ((e: { data: unknown }) => void) | null },
   connectedTo: null as unknown,
+  tap: null as null | { port: { onmessage: ((e: { data: unknown }) => void) | null; posted: unknown[] } },
 }));
 
 vi.mock('./stems/stemDecoderProtocol', () => ({
@@ -123,7 +124,13 @@ describe('StemPlayer coordinator', () => {
     };
     fake.ctx = ctx;
     vi.stubGlobal('AudioContext', function FakeAudioContext() { return ctx; });
-    vi.stubGlobal('AudioWorkletNode', function FakeNode() {
+    vi.stubGlobal('AudioWorkletNode', function FakeNode(_ctx: unknown, name: string) {
+      if (name === 'stem-tap') {
+        const posted: unknown[] = [];
+        const tap = { port: { postMessage: (msg: unknown) => posted.push(msg), onmessage: null, posted, close() {} }, connect() {}, disconnect() {} };
+        fake.tap = tap;
+        return tap;
+      }
       const port = { postMessage: (msg: unknown) => fake.sent.push(msg), onmessage: null, close() {} };
       fake.port = port;
       return {
@@ -379,7 +386,8 @@ describe('StemPlayer coordinator', () => {
     expect(shifter.created).toBe(1);
     expect(last(shifter.scheduled)).toEqual({ active: true, semitones: 3 });
     expect(fake.connectedTo).not.toBe(destination);
-    expect(shifter.connectedTo).toEqual([destination]);
+    // The shifter feeds the speakers and the tap that records what they play.
+    expect(shifter.connectedTo).toEqual([destination, fake.tap]);
 
     player.setSpeed(0.5);
     await flush();
@@ -392,7 +400,8 @@ describe('StemPlayer coordinator', () => {
     // Back at normal speed and pitch it stays in (no skip or gap), shifting by nothing.
     expect(last(shifter.scheduled)?.semitones).toBeCloseTo(0);
     expect(fake.connectedTo).not.toBe(destination);
-    expect(shifter.connectedTo).toEqual([destination]);
+    // The shifter feeds the speakers and the tap that records what they play.
+    expect(shifter.connectedTo).toEqual([destination, fake.tap]);
     expect(shifter.stopped).toBe(0);
     expect(shifter.created).toBe(1);
     player.dispose();
@@ -530,11 +539,17 @@ describe('StemPlayer coordinator', () => {
       player.startRecording();
       expect(last(sent('record'))).toEqual({ type: 'record', on: true });
       emit({ type: 'input', position: 1000, speed: 100, frames: new Float32Array(2048) });
+      expect(fake.tap!.port.posted).toEqual([{ type: 'record', on: true }]);
+      const tapEmit = (data: unknown) => fake.tap!.port.onmessage!({ data });
+      tapEmit({ type: 'reference', frame: 77, frames: new Float32Array(2048) });
       const stopping = player.stopRecording();
-      emit({ type: 'input', position: 3048, speed: 100, frames: new Float32Array(512) });
+      emit({ type: 'input', position: 3048, speed: 100, frame: 2125, frames: new Float32Array(512) });
       emit({ type: 'recordStopped' });
+      tapEmit({ type: 'recordStopped' }); // both the mixer and the tap have sent everything
       const captured = await stopping;
       expect(captured!.batches.map((b) => b.position)).toEqual([1000, 3048]);
+      expect(captured!.batches[1].frame).toBe(2125);
+      expect(captured!.reference.map((r) => r.frame)).toEqual([77]);
       expect(captured!.latency.inputLatency).toBe(0.01);
       expect(player.recording).toBe(false);
       player.disarmRecording();

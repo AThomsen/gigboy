@@ -5,13 +5,23 @@
  * Audio so it can be tested in node.
  */
 
+import { DELAY_CONFIDENCE_THRESHOLD, estimateDelay, type DelayEstimate } from './delayEstimate';
+
 /** Input frames as captured: contiguous, recorded while the song played from `position`. */
 export interface InputBatch {
   /** Song position (stem samples, fractional) the mixer played when the first frame came in. */
   position: number;
   /** Player speed (percent) during the batch. */
   speed: number;
+  /** Audio-clock frame of the first frame (lines the input up with `ReferenceBatch`es). */
+  frame?: number;
   /** Mono input at the AudioContext's rate. */
+  frames: Float32Array;
+}
+
+/** What the player sent to the speakers, on the same audio clock as the input. */
+export interface ReferenceBatch {
+  frame: number;
   frames: Float32Array;
 }
 
@@ -110,71 +120,70 @@ export function dbToGain(db: number): number {
   return Math.pow(10, db / 20);
 }
 
-/** Inputs to the round-trip latency estimate, all in seconds. */
+/** What the browser reports about the round trip, all in seconds. */
 export interface LatencyParts {
-  /** AudioContext.outputLatency (0/undefined where the browser doesn't report it). */
-  outputLatency?: number;
-  /** AudioContext.baseLatency. */
+  /** AudioContext.baseLatency: graph to audio system. */
   baseLatency?: number;
-  /** MediaTrackSettings.latency of the microphone, where reported. */
+  /** AudioContext.outputLatency: audio system to the speaker (Safari ≥ 18.4, Chrome ≥ 102). */
+  outputLatency?: number;
+  /** MediaTrackSettings.latency of the microphone (Chrome only, and not very telling). */
   inputLatency?: number;
-  /** Delay of the pitch shifter, while it's in the path. */
+  /** Delay of the pitch shifters, while they're in the path. */
   shifterLatency?: number;
-  /** The user's measured or entered correction for this device. */
-  calibration?: number;
+}
+
+const positive = (v: number | undefined) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
+
+/**
+ * Round trip from the player's output to the microphone's input as the browser reports it:
+ * base and output latency are consecutive stages (both count), plus the input latency. Browsers
+ * under-report — iOS before 18.4 has no outputLatency at all — so a measured correction is added.
+ */
+export function reportedRoundTrip(parts: LatencyParts): number {
+  return positive(parts.baseLatency) + positive(parts.outputLatency) + positive(parts.inputLatency);
 }
 
 /**
- * Round trip from the mixer to the ears and back through the microphone. Browsers under-report
- * (Bluetooth is the worst); calibration covers what they miss.
+ * Seconds to take off a take: from the mixer (where input is tagged with song positions) through
+ * the pitch shifters, out, and back in through the microphone.
  */
-export function estimateLatencySeconds(parts: LatencyParts): number {
-  const finite = (v: number | undefined) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : 0);
-  const output = finite(parts.outputLatency) || finite(parts.baseLatency);
-  const total = output + finite(parts.inputLatency) + finite(parts.shifterLatency) + (Number.isFinite(parts.calibration) ? parts.calibration! : 0);
-  return Math.max(0, total);
+export function estimateLatencySeconds(parts: LatencyParts & { calibration?: number }): number {
+  const calibration = Number.isFinite(parts.calibration) ? parts.calibration! : 0;
+  return Math.max(0, reportedRoundTrip(parts) + calibration) + positive(parts.shifterLatency);
 }
 
 /**
- * Finds click onsets in a recording of the calibration clicks: the first sample of each click
- * that rises above half the loudest peak, after at least `minGap` quiet samples.
+ * The input and the reference as two arrays on one timeline (by audio-clock frame), over the
+ * stretch where both exist. Gaps (input isn't kept while the mixer waits for audio) are silence.
  */
-export function findOnsets(pcm: Float32Array, minGap: number): number[] {
-  let peak = 0;
-  for (let i = 0; i < pcm.length; i++) peak = Math.max(peak, Math.abs(pcm[i]));
-  if (peak < 0.01) return [];
-  const threshold = peak * 0.5;
-  const onsets: number[] = [];
-  let last = -Infinity;
-  for (let i = 0; i < pcm.length; i++) {
-    if (Math.abs(pcm[i]) >= threshold && i - last >= minGap) {
-      onsets.push(i);
-      last = i;
-    } else if (Math.abs(pcm[i]) >= threshold) {
-      last = i;
+export function alignOnClock(input: InputBatch[], reference: ReferenceBatch[]): { input: Float32Array; reference: Float32Array } | null {
+  const tagged = input.filter((b): b is InputBatch & { frame: number } => typeof b.frame === 'number');
+  if (tagged.length === 0 || reference.length === 0) return null;
+  const first = Math.max(reference[0].frame, tagged[0].frame);
+  const lastRef = reference[reference.length - 1];
+  const lastIn = tagged[tagged.length - 1];
+  const end = Math.min(lastRef.frame + lastRef.frames.length, lastIn.frame + lastIn.frames.length);
+  if (end <= first) return null;
+  const place = (batches: Array<{ frame: number; frames: Float32Array }>) => {
+    const out = new Float32Array(end - first);
+    for (const b of batches) {
+      const from = Math.max(0, first - b.frame);
+      const to = Math.min(b.frames.length, end - b.frame);
+      if (to > from) out.set(b.frames.subarray(from, to), b.frame + from - first);
     }
-  }
-  return onsets;
+    return out;
+  };
+  return { input: place(tagged), reference: place(reference) };
 }
 
 /**
- * Latency (seconds) from a calibration take: each expected click (song samples) is matched to the
- * first onset after it, and the median delay wins. Null when too few clicks came through.
+ * The real round trip from the speakers back into the microphone, found in a take (or in the
+ * calibration sweeps) by matching what was played against what was heard. Null when the
+ * microphone didn't pick up enough of the playback to be sure.
  */
-export function measureLatencyFromClicks(
-  take: AssembledTake,
-  expectedClicks: number[],
-  stemRate: number,
-): number | null {
-  // `take.startPosition` was computed with zero latency, so onset positions are raw mixer positions.
-  const framesPerSample = (take.inputRate * 100) / (stemRate * take.speed);
-  const onsets = findOnsets(take.pcm, Math.round(take.inputRate * 0.15)).map((i) => take.startPosition + i / framesPerSample);
-  const delays: number[] = [];
-  for (const click of expectedClicks) {
-    const onset = onsets.find((o) => o >= click - 1 && o - click < stemRate * 0.5);
-    if (onset !== undefined) delays.push((onset - click) / stemRate);
-  }
-  if (delays.length < Math.ceil(expectedClicks.length / 2)) return null;
-  delays.sort((a, b) => a - b);
-  return delays[Math.floor(delays.length / 2)];
+export function measureRoundTrip(input: InputBatch[], reference: ReferenceBatch[], sampleRate: number): DelayEstimate | null {
+  const aligned = alignOnClock(input, reference);
+  if (!aligned) return null;
+  const estimate = estimateDelay(aligned.reference, aligned.input, sampleRate);
+  return estimate && estimate.confidence >= DELAY_CONFIDENCE_THRESHOLD ? estimate : null;
 }
