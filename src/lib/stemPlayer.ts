@@ -49,6 +49,8 @@ const MAX_IN_FLIGHT = 2;
 const BUFFERING_GRACE_MS = 250;
 /** Seconds of decoded audio kept behind the mixer's reported position, as a safety margin. */
 const KEEP_BEHIND_SECONDS = 0.5;
+/** A playing AudioContext whose clock stands still this long (ms) is treated as stopped. */
+const STALL_MS = 1500;
 /** Decode failures in a row after which a stem is dropped, so the others keep playing. */
 const MAX_DECODE_FAILURES = 3;
 
@@ -287,6 +289,7 @@ export class StemPlayer {
     this.shiftLatency = 0;
     for (const lane of this.lanes.values()) lane.resident.clear();
     this.contextRan = false;
+    this.clock = null;
 
     const ctx = createAudioContext(this.stemRate);
     this.ctx = ctx;
@@ -398,9 +401,10 @@ export class StemPlayer {
     if (restart) this.setLocalPosition(0);
     this.playing = true;
     this.callbacks.onPlayingChange?.(true);
-    if (this.contextRan && ctx.state !== 'running') {
-      // It ran before and has stopped since: suspended in the background or interrupted by
-      // another app. A new context starts reliably; resuming this one doesn't on iOS.
+    if (this.contextRan && (ctx.state !== 'running' || this.isStalled(ctx))) {
+      // It ran before and has stopped since: suspended in the background, interrupted by another
+      // app, or stopped by iOS while the screen was locked (still claiming to be running, with a
+      // frozen clock). A new context starts reliably; resuming this one doesn't on iOS.
       this.replaceContext();
     } else {
       if (ctx.state !== 'running') this.resumeLogged(ctx);
@@ -468,6 +472,10 @@ export class StemPlayer {
 
   /** TEMPORARY diagnostics. */
   private reportsSincePlay = 0;
+  /** When the current context's clock last moved, while playing. */
+  private clock: { ctx: AudioContext; time: number; since: number } | null = null;
+  /** A context whose clock stopped while playing; the next play replaces it. */
+  private stalled: AudioContext | null = null;
 
   private debug(line: string): void {
     console.info(`[StemPlayer] ${line}`);
@@ -609,7 +617,36 @@ export class StemPlayer {
     }
   }
 
+  /**
+   * Whether `ctx`'s clock has stood still for STALL_MS. iOS can stop a context's rendering (with
+   * the screen locked, after another app used the audio) while it keeps reporting 'running'.
+   */
+  private isStalled(ctx: AudioContext): boolean {
+    if (this.stalled === ctx) return true;
+    const clock = this.clock;
+    return Boolean(clock && clock.ctx === ctx && ctx.currentTime === clock.time && performance.now() - clock.since > STALL_MS);
+  }
+
+  /** While playing: notes when the clock last moved, and pauses once it has stood still too long. */
+  private watchClock(): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.node) return;
+    const clock = this.clock;
+    if (!clock || clock.ctx !== ctx || ctx.currentTime !== clock.time) {
+      this.clock = { ctx, time: ctx.currentTime, since: performance.now() };
+      return;
+    }
+    if (performance.now() - clock.since > STALL_MS) {
+      this.debug(`${ctxId(ctx)} clock stuck at ${ctx.currentTime.toFixed(2)} (state ${ctx.state}); pausing`);
+      // Show it as paused; the next play replaces the context.
+      this.stalled = ctx;
+      this.pause();
+    }
+  }
+
   private tick = (): void => {
+    if (!this.playing) return;
+    this.watchClock();
     if (!this.playing) return;
     this.callbacks.onPosition?.(this.position);
     if (typeof requestAnimationFrame === 'function') this.frame = requestAnimationFrame(this.tick);
