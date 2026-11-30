@@ -154,6 +154,63 @@ describe('renderBlock', () => {
   });
 });
 
+describe('recorded parts: offset stems and buses', () => {
+  /** A stem starting at song sample `start`, its sample i = value(i). */
+  function addOffsetStem(state: MixState, id: string, start: number, total: number, value: (i: number) => number, bus = 0) {
+    const chunks = new Map<number, Float32Array[]>();
+    for (let k = 0; k * state.chunkSize < total; k++) {
+      const len = Math.min(state.chunkSize, total - k * state.chunkSize);
+      chunks.set(k, [Float32Array.from({ length: len }, (_, i) => value(k * state.chunkSize + i))]);
+    }
+    setStem(state, id, { channels: 1, totalSamples: total, startSample: start, bus, chunks, gain: 1, targetGain: 1 });
+  }
+
+  it('plays an offset stem from its start sample, silent before and after', () => {
+    const state = createMixState({ chunkSize: 100, stemRate: 44100, outputRate: 44100 });
+    addStem(state, 'backing', 1000, () => 0);
+    addOffsetStem(state, 'part', 300, 200, (i) => i + 1);
+    state.playing = true;
+    const { left } = render(state, 5);
+    expect(left[299]).toBe(0);
+    expect(left[300]).toBe(1);
+    expect(left[499]).toBe(200);
+    expect(left[500]).toBe(0);
+  });
+
+  it("doesn't wait for an offset stem's chunks outside its range", () => {
+    const state = createMixState({ chunkSize: 100, stemRate: 44100, outputRate: 44100 });
+    addStem(state, 'backing', 2000, () => 0.1);
+    addOffsetStem(state, 'part', 1000, 500, () => 0.5);
+    state.stems.get('part')!.chunks.clear(); // nothing of the part decoded yet
+    state.playing = true;
+    expect(render(state, 5).results.every((r) => r === 'played')).toBe(true); // up to sample 640
+    state.position = 900;
+    expect(render(state, 1).results).toEqual(['underrun']); // the next block reaches into the part
+  });
+
+  it('routes stems to their bus, falling back to bus 0 when the bus has no output', () => {
+    const state = createMixState({ chunkSize: 1000, stemRate: 44100, outputRate: 44100 });
+    addStem(state, 'backing', 1000, () => 0.25);
+    addOffsetStem(state, 'part', 0, 1000, () => 0.5, 1);
+    state.playing = true;
+    const l = new Float32Array(BLOCK);
+    const r = new Float32Array(BLOCK);
+    const bus1 = [new Float32Array(BLOCK), new Float32Array(BLOCK)];
+    renderBlock(state, l, r, [bus1]);
+    expect(l[5]).toBeCloseTo(0.25);
+    expect(bus1[0][5]).toBeCloseTo(0.5);
+    expect(bus1[1][5]).toBeCloseTo(0.5);
+    renderBlock(state, l, r);
+    expect(l[5]).toBeCloseTo(0.75);
+  });
+
+  it('lists an offset stem’s own chunks in play order', () => {
+    // Part at song samples 2500–6500 (chunks 0–3 of 1000); playing 2000–5000 needs part 0..2.
+    expect(chunksAhead(2000, 3000, 1000, 10000, null, 2500, 4000)).toEqual([0, 1, 2]);
+    expect(chunksAhead(7000, 3000, 1000, 10000, null, 2500, 4000)).toEqual([]);
+  });
+});
+
 describe('chunksAhead', () => {
   it('lists the chunks in play order without a loop', () => {
     expect(chunksAhead(950, 2500, 1000, 10000, null)).toEqual([0, 1, 2, 3]);

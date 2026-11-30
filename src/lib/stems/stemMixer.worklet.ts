@@ -3,7 +3,7 @@
  * thread (stemPlayer.ts) feeds it decoded chunks and transport commands over its port; it
  * reports the playhead, underruns and the end of the song back.
  */
-import { createMixState, removeStem, renderBlock, setStem, type LoopRegion, type MixState } from './mixCore';
+import { createMixState, MAX_BUSES, removeStem, renderBlock, setStem, type LoopRegion, type MixState } from './mixCore';
 
 // Minimal AudioWorkletGlobalScope typings (not part of TypeScript's DOM lib).
 declare const sampleRate: number;
@@ -14,8 +14,26 @@ declare class AudioWorkletProcessor {
 }
 declare function registerProcessor(name: string, processor: new (options?: unknown) => AudioWorkletProcessor): void;
 
+export interface MixerStemConfig {
+  id: string;
+  channels: number;
+  totalSamples: number;
+  gain: number;
+  /** Song sample where the stem starts (recorded parts). */
+  startSample?: number;
+  /** Output bus; see MAX_BUSES. */
+  bus?: number;
+  /** Fixed gain on top of the lane volume (a recorded part's normalization). */
+  baseGain?: number;
+}
+
 export type MixerCommand =
-  | { type: 'config'; chunkSize: number; stemRate: number; totalSamples: number; stems: Array<{ id: string; channels: number; totalSamples: number; gain: number }> }
+  | { type: 'config'; chunkSize: number; stemRate: number; totalSamples: number; stems: MixerStemConfig[] }
+  | { type: 'addStem'; stem: MixerStemConfig; totalSamples: number }
+  /** Moves a stem in time (a sync nudge) or to another bus; its decoded chunks stay valid. */
+  | { type: 'layout'; stemId: string; startSample: number; bus: number }
+  /** Starts or stops sending microphone input (tagged with song positions) back. */
+  | { type: 'record'; on: boolean }
   | { type: 'chunk'; stemId: string; index: number; channels: Float32Array[] }
   | { type: 'drop'; stemId: string; index: number }
   | { type: 'removeStem'; stemId: string }
@@ -26,6 +44,22 @@ export type MixerCommand =
   | { type: 'pause' }
   | { type: 'seek'; position: number }
   | { type: 'loop'; loop: LoopRegion | null };
+
+/** A batch of microphone input, as heard while the song played from `position`. */
+export interface MixerInput {
+  type: 'input';
+  /** Song position (stem samples, fractional) at the batch's first frame. */
+  position: number;
+  speed: number;
+  frames: Float32Array;
+}
+
+/** Sent after `record: off`, once the last input batch has been sent. */
+export interface MixerRecordStopped {
+  type: 'recordStopped';
+}
+
+export type MixerMessage = MixerReport | MixerInput | MixerRecordStopped;
 
 export interface MixerReport {
   type: 'state';
@@ -39,11 +73,23 @@ export interface MixerReport {
 
 /** Report the playhead every this many render quanta (~50 ms at 44.1 kHz). */
 const REPORT_EVERY = 16;
+/** Input frames per batch sent back while recording (~45 ms). */
+const INPUT_BATCH = 2048;
+
+export const MIXER_OUTPUTS = MAX_BUSES;
 
 class StemMixerProcessor extends AudioWorkletProcessor {
   private state: MixState | null = null;
   private blocks = 0;
   private underrun = false;
+  private baseGains = new Map<string, number>();
+  private laneGains = new Map<string, number>();
+  private busOutputs: Float32Array[][] = [];
+  private recording = false;
+  private batch: Float32Array | null = null;
+  private batchLength = 0;
+  private batchPosition = 0;
+  private batchSpeed = 100;
 
   constructor() {
     super();
@@ -54,15 +100,33 @@ class StemMixerProcessor extends AudioWorkletProcessor {
     if (cmd.type === 'config') {
       const state = createMixState({ chunkSize: cmd.chunkSize, stemRate: cmd.stemRate, outputRate: sampleRate });
       state.totalSamples = cmd.totalSamples;
-      for (const stem of cmd.stems) {
-        setStem(state, stem.id, { channels: stem.channels, totalSamples: stem.totalSamples, chunks: new Map(), gain: stem.gain, targetGain: stem.gain });
-      }
       this.state = state;
+      for (const stem of cmd.stems) this.addStem(stem);
       return;
     }
     const state = this.state;
     if (!state) return;
     switch (cmd.type) {
+      case 'addStem':
+        this.addStem(cmd.stem);
+        state.totalSamples = Math.max(state.totalSamples, cmd.totalSamples);
+        return;
+      case 'layout': {
+        const stem = state.stems.get(cmd.stemId);
+        if (stem) {
+          stem.startSample = cmd.startSample;
+          stem.bus = cmd.bus;
+        }
+        return;
+      }
+      case 'record':
+        if (!cmd.on) {
+          this.flushInput();
+          this.port.postMessage({ type: 'recordStopped' } satisfies MixerRecordStopped);
+        }
+        this.recording = cmd.on;
+        this.batchLength = 0;
+        return;
       case 'chunk':
         state.stems.get(cmd.stemId)?.chunks.set(cmd.index, cmd.channels);
         return;
@@ -71,11 +135,14 @@ class StemMixerProcessor extends AudioWorkletProcessor {
         return;
       case 'removeStem':
         removeStem(state, cmd.stemId);
+        this.baseGains.delete(cmd.stemId);
+        this.laneGains.delete(cmd.stemId);
         return;
       case 'gains':
         for (const [id, gain] of Object.entries(cmd.gains)) {
+          this.laneGains.set(id, gain);
           const stem = state.stems.get(id);
-          if (stem) stem.targetGain = gain;
+          if (stem) stem.targetGain = gain * (this.baseGains.get(id) ?? 1);
         }
         return;
       case 'master':
@@ -106,6 +173,55 @@ class StemMixerProcessor extends AudioWorkletProcessor {
     this.report(false);
   }
 
+  private addStem(config: MixerStemConfig): void {
+    const state = this.state;
+    if (!state) return;
+    const base = config.baseGain ?? 1;
+    const gain = (this.laneGains.get(config.id) ?? config.gain) * base;
+    this.baseGains.set(config.id, base);
+    setStem(state, config.id, {
+      channels: config.channels,
+      totalSamples: config.totalSamples,
+      startSample: config.startSample ?? 0,
+      bus: config.bus ?? 0,
+      chunks: new Map(),
+      gain,
+      targetGain: gain,
+    });
+  }
+
+  /** Sends the collected input frames back to the main thread. */
+  private flushInput(): void {
+    if (!this.batch || this.batchLength === 0) return;
+    const message: MixerInput = {
+      type: 'input',
+      position: this.batchPosition,
+      speed: this.batchSpeed,
+      frames: this.batch.subarray(0, this.batchLength).slice(),
+    };
+    this.port.postMessage(message, [message.frames.buffer]);
+    this.batchLength = 0;
+  }
+
+  /** Adds this quantum's input (down-mixed to mono) to the batch, tagged with the song position. */
+  private captureInput(input: Float32Array[], position: number, speed: number): void {
+    if (input.length === 0) return;
+    const frames = input[0].length;
+    this.batch ??= new Float32Array(INPUT_BATCH);
+    if (this.batchLength + frames > this.batch.length) this.flushInput();
+    if (this.batchLength === 0) {
+      this.batchPosition = position;
+      this.batchSpeed = speed;
+    }
+    const scale = 1 / input.length;
+    for (let i = 0; i < frames; i++) {
+      let sum = 0;
+      for (let c = 0; c < input.length; c++) sum += input[c][i];
+      this.batch[this.batchLength + i] = sum * scale;
+    }
+    this.batchLength += frames;
+  }
+
   private report(ended: boolean): void {
     const state = this.state;
     if (!state) return;
@@ -120,21 +236,30 @@ class StemMixerProcessor extends AudioWorkletProcessor {
     this.port.postMessage(message);
   }
 
-  process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
+  process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
     const output = outputs[0];
     const left = output[0];
     const right = output[1] ?? output[0];
-    if (!this.state) {
-      left.fill(0);
-      right.fill(0);
+    const state = this.state;
+    if (!state) {
+      for (const out of outputs) for (const channel of out) channel.fill(0);
       return true;
     }
-    const result = renderBlock(this.state, left, right);
+    if (this.busOutputs.length !== outputs.length - 1) this.busOutputs = new Array(outputs.length - 1);
+    for (let b = 1; b < outputs.length; b++) this.busOutputs[b - 1] = outputs[b];
+    // Input of this quantum came in while this quantum's output plays: tag it with that position.
+    const position = state.position + state.frac / (state.outputRate * 100);
+    const speed = state.speed;
+    const result = renderBlock(state, left, right, this.busOutputs);
+    if (this.recording) {
+      if (result === 'played') this.captureInput(inputs[0] ?? [], position, speed);
+      else this.flushInput(); // a dropout or a stop: the next batch starts at its own position
+    }
     const underrun = result === 'underrun';
     const changed = underrun !== this.underrun;
     this.underrun = underrun;
     this.blocks += 1;
-    if (result === 'ended' || changed || (this.state.playing && this.blocks % REPORT_EVERY === 0)) {
+    if (result === 'ended' || changed || (state.playing && this.blocks % REPORT_EVERY === 0)) {
       this.report(result === 'ended');
     }
     return true;

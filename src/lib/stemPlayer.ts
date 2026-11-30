@@ -1,8 +1,9 @@
 import { setAudioSessionType } from './webAudio';
-import { chunksAhead, type LoopRegion as SampleLoop } from './stems/mixCore';
+import { chunksAhead, MAX_BUSES, type LoopRegion as SampleLoop } from './stems/mixCore';
 import { StemDecoderClient } from './stems/stemDecoderProtocol';
 import { requestPersistentStorage } from './stems/stemCache';
-import type { MixerCommand, MixerReport } from './stems/stemMixer.worklet';
+import type { MixerCommand, MixerMessage, MixerReport, MixerStemConfig } from './stems/stemMixer.worklet';
+import { assembleTake, measureLatencyFromClicks, type InputBatch, type LatencyParts } from './stems/recordTake';
 import type { StreamInfo } from './stems/streamDecoder';
 import { correctionSemitones, createPitchShifter } from './stems/pitchShift';
 import type { StretchNode } from 'signalsmith-stretch';
@@ -21,6 +22,13 @@ import type { StretchNode } from 'signalsmith-stretch';
  * Speed and pitch: the mixer plays faster or slower (varispeed, which also moves the pitch), and
  * a pitch shifter after it (stems/pitchShift.ts) cancels that pitch change and adds the
  * transpose. The shifter is only added to the signal path on the first change, then stays in.
+ *
+ * Recorded parts: a part recorded at transpose +2 must be shifted by (transpose − 2), not by the
+ * transpose. Stems are grouped on mixer output buses by the transpose they were recorded at, and
+ * each bus gets its own shifter (all with the same latency, so the buses stay in sync).
+ *
+ * Recording: the mixer also takes the microphone as its input and sends it back tagged with the
+ * song position it was playing at that moment (stems/recordTake.ts places the take from that).
  */
 
 export interface LaneMix {
@@ -104,6 +112,29 @@ export function pickSampleRate(rates: number[]): number | null {
 export interface StemSource {
   id: string;
   url: string;
+  /** Song time (seconds) where the stem's audio starts; recorded parts rarely start at 0. */
+  startSeconds?: number;
+  /** Stem transpose the part was recorded at (semitones). */
+  recordTranspose?: number;
+  /** Fixed playback gain in dB (a recorded part's normalization). */
+  gainDb?: number;
+}
+
+/** Audio held in memory instead of decoded from a file: an unsaved take, the calibration clicks. */
+export interface LocalStem {
+  /** PCM per channel at the player's sample rate (`StemPlayer.sampleRate`). */
+  channels: Float32Array[];
+  startSeconds: number;
+  recordTranspose: number;
+  gainDb?: number;
+}
+
+/** Microphone input captured while recording, ready for stems/recordTake.ts. */
+export interface CapturedInput {
+  batches: InputBatch[];
+  inputRate: number;
+  stemRate: number;
+  latency: LatencyParts;
 }
 
 export interface StemPlayerCallbacks {
@@ -125,7 +156,29 @@ interface Lane {
   resident: Set<number>;
   inFlight: Set<number>;
   failures: number;
+  /** Song sample of the stem's first sample. */
+  startSample: number;
+  recordTranspose: number;
+  baseGain: number;
+  bus: number;
+  /** In-memory audio (no decoder): chunks are cut from it. */
+  local?: Float32Array[];
 }
+
+function newLane(info: StreamInfo, extra: Partial<Lane> = {}): Lane {
+  return { info, resident: new Set(), inFlight: new Set(), failures: 0, startSample: 0, recordTranspose: 0, baseGain: 1, bus: 0, ...extra };
+}
+
+/** Recorded (Opus) parts play at any rate: they're resampled to the uploaded stems' rate. */
+function isResamplable(info: StreamInfo): boolean {
+  return info.format === 'opus';
+}
+
+/** Calibration clicks: count, spacing and lead-in (seconds). */
+const CALIBRATION_CLICKS = 8;
+const CALIBRATION_SPACING = 0.45;
+const CALIBRATION_LEAD = 0.3;
+const CALIBRATION_ID = '__calibration';
 
 function createAudioContext(sampleRate: number): AudioContext {
   try {
@@ -158,11 +211,21 @@ export class StemPlayer {
   /** Whether the current AudioContext has been running (so a stop since is an interruption). */
   private contextRan = false;
   private transpose = 0;
-  private shifter: Promise<StretchNode | null> | null = null;
-  /** The pitch shifter, while it's in the signal path. */
-  private shifting: StretchNode | null = null;
-  /** Seconds of audio inside the pitch shifter while it's in the signal path. */
+  /** Pitch shifter per bus, once loaded. */
+  private shifters: Array<Promise<StretchNode | null> | undefined> = [];
+  /** The shifter of each bus, while it's in the signal path. */
+  private shifting: Array<StretchNode | null> = [];
+  /** Shifters are in the signal path (they stay once added). */
+  private shiftActive = false;
+  /** Seconds of audio inside the pitch shifters while they're in the signal path. */
   private shiftLatency = 0;
+  private pitchFailed = false;
+  /** Transpose each bus's stems were recorded at; bus 0 is always 0. */
+  private busTranspose: number[] = [0];
+  private mic: { stream: MediaStream; source: MediaStreamAudioSourceNode | null; analyser: AnalyserNode | null } | null = null;
+  private levelBuffer: Float32Array<ArrayBuffer> | null = null;
+  private captured: InputBatch[] | null = null;
+  private recordStopped: (() => void) | null = null;
   duration = 0;
 
   constructor(private readonly callbacks: StemPlayerCallbacks = {}) {}
@@ -192,21 +255,38 @@ export class StemPlayer {
     const failed = results.filter((r) => !r.info).map((r) => r.stemId);
     for (const r of results) if (r.error) console.error(`[StemPlayer] Failed to open stem ${r.stemId}: ${r.error}`);
     const opened = results.filter((r): r is { stemId: string; info: StreamInfo } => Boolean(r.info));
-    const rate = pickSampleRate(opened.map((r) => r.info.sampleRate));
+    // Recorded (Opus) parts are resampled to whatever rate the uploaded stems have.
+    const fixed = opened.filter((r) => !isResamplable(r.info));
+    const rate = pickSampleRate((fixed.length ? fixed : opened).map((r) => r.info.sampleRate));
     if (rate === null) return { failed };
+    const bySource = new Map(stems.map((s) => [s.id, s]));
     for (const r of opened) {
-      if (r.info.sampleRate !== rate) {
-        console.error(`[StemPlayer] Stem ${r.stemId} is ${r.info.sampleRate} Hz; the others are ${rate} Hz.`);
-        failed.push(r.stemId);
-      } else {
-        this.lanes.set(r.stemId, { info: r.info, resident: new Set(), inFlight: new Set(), failures: 0 });
+      let info = r.info;
+      if (info.sampleRate !== rate && isResamplable(info)) {
+        try {
+          info = await client.retarget(r.stemId, rate);
+        } catch (err) {
+          console.error(`[StemPlayer] Failed to resample ${r.stemId}:`, err);
+        }
+        if (this.disposed) return { failed: [] };
       }
+      if (info.sampleRate !== rate) {
+        console.error(`[StemPlayer] Stem ${r.stemId} is ${info.sampleRate} Hz; the others are ${rate} Hz.`);
+        failed.push(r.stemId);
+        continue;
+      }
+      const source = bySource.get(r.stemId);
+      this.lanes.set(r.stemId, newLane(info, {
+        startSample: Math.max(0, Math.round((source?.startSeconds ?? 0) * rate)),
+        recordTranspose: source?.recordTranspose ?? 0,
+        baseGain: Math.pow(10, (source?.gainDb ?? 0) / 20),
+      }));
     }
 
     this.stemRate = rate;
     this.chunkSize = rate * CHUNK_SECONDS;
-    this.totalSamples = Math.max(0, ...[...this.lanes.values()].map((l) => l.info.totalSamples));
-    this.duration = this.totalSamples / rate;
+    this.assignBuses();
+    this.updateLength();
 
     const ctx = createAudioContext(rate);
     this.ctx = ctx;
@@ -223,10 +303,15 @@ export class StemPlayer {
     const { default: workletUrl } = await import('./stems/stemMixer.worklet.ts?worker&url');
     await ctx.audioWorklet.addModule(workletUrl);
     if (this.disposed || this.ctx !== ctx) return;
-    const node = new AudioWorkletNode(ctx, 'stem-mixer', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
-    node.connect(ctx.destination);
-    node.port.onmessage = (event: MessageEvent<MixerReport>) => this.onReport(event.data);
+    const node = new AudioWorkletNode(ctx, 'stem-mixer', {
+      numberOfInputs: 1,
+      numberOfOutputs: MAX_BUSES,
+      outputChannelCount: Array.from({ length: MAX_BUSES }, () => 2),
+    });
+    for (let bus = 0; bus < MAX_BUSES; bus++) node.connect(ctx.destination, bus);
+    node.port.onmessage = (event: MessageEvent<MixerMessage>) => this.onMessage(event.data);
     this.node = node;
+    this.connectMic();
 
     this.contextRan = ctx.state === 'running';
     this.startIdleSampling();
@@ -244,7 +329,7 @@ export class StemPlayer {
       chunkSize: this.chunkSize,
       stemRate: this.stemRate,
       totalSamples: this.totalSamples,
-      stems: [...this.lanes].map(([id, lane]) => ({ id, channels: lane.info.channels, totalSamples: lane.info.totalSamples, gain: gains[id] ?? 1 })),
+      stems: [...this.lanes].map(([id, lane]) => this.stemConfig(id, lane, gains[id] ?? 1)),
     });
     this.send({ type: 'speed', percent: this.speedPercent });
     if (this.masterVolume !== 1) this.send({ type: 'master', value: this.masterVolume });
@@ -274,10 +359,11 @@ export class StemPlayer {
       this.node.disconnect();
       this.node = null;
     }
-    this.shifting?.disconnect();
-    this.shifting = null;
-    this.shifter = null;
-    this.shiftLatency = 0;
+    this.dropShifters();
+    if (this.mic) {
+      this.mic.source = null;
+      this.mic.analyser = null;
+    }
     for (const lane of this.lanes.values()) lane.resident.clear();
     this.contextRan = false;
     this.clock = null;
@@ -316,7 +402,7 @@ export class StemPlayer {
   /** Position of the audio being heard now, in seconds (the pitch shifter delays it a little). */
   get position(): number {
     const samples = this.positionSamples;
-    const delay = this.shifting && this.lastReport?.playing ? Math.round(this.shiftLatency * this.samplesPerSecond) : 0;
+    const delay = this.shiftActive && this.lastReport?.playing ? Math.round(this.shiftLatency * this.samplesPerSecond) : 0;
     return (delay > 0 ? rewind(samples, delay, this.loop) : samples) / this.stemRate;
   }
 
@@ -341,40 +427,280 @@ export class StemPlayer {
     void this.applyPitch();
   }
 
+  /** Shift (semitones) bus `bus` needs now. */
+  private busCorrection(bus: number): number {
+    return correctionSemitones(this.transpose - (this.busTranspose[bus] ?? 0), this.speedPercent);
+  }
+
+  /** Buses some stem plays on. */
+  private usedBuses(): number[] {
+    const used = new Set<number>([0]);
+    for (const lane of this.lanes.values()) used.add(lane.bus);
+    return [...used].sort((a, b) => a - b);
+  }
+
   /**
-   * Puts the pitch shifter in the signal path with the right shift. It stays in once added, even
-   * back at normal speed and pitch: taking it out drops the audio inside it (a skip) and putting
-   * it back in starts it empty (a gap), so only the first change has a short gap.
+   * Puts a pitch shifter on every used bus, each with its bus's shift. They stay in once added,
+   * even back at normal speed and pitch: taking one out drops the audio inside it (a skip) and
+   * putting it back starts it empty (a gap), so only the first change has a short gap. All used
+   * buses get one, even one that needs no shift, so every bus has the same delay.
    */
   private async applyPitch(): Promise<void> {
     const ctx = this.ctx;
     if (!ctx || !this.node || this.disposed) return;
-    if (!this.shifting && Math.abs(correctionSemitones(this.transpose, this.speedPercent)) < 0.01) return;
-    this.shifter ??= createPitchShifter(ctx).catch((err: unknown) => {
+    const used = this.usedBuses();
+    if (!this.shiftActive && used.every((bus) => Math.abs(this.busCorrection(bus)) < 0.01)) return;
+    this.shiftActive = true;
+    await Promise.all(used.map((bus) => this.applyBusPitch(ctx, bus)));
+  }
+
+  private async applyBusPitch(ctx: AudioContext, bus: number): Promise<void> {
+    this.shifters[bus] ??= createPitchShifter(ctx).catch((err: unknown) => {
       console.error('[StemPlayer] Failed to load the pitch shifter:', err);
-      this.callbacks.onPitchShiftFailed?.();
+      if (!this.pitchFailed) {
+        this.pitchFailed = true;
+        this.callbacks.onPitchShiftFailed?.();
+      }
       return null;
     });
-    const shifter = await this.shifter;
+    const shifter = await this.shifters[bus];
     const node = this.node;
     if (!shifter || !node || this.disposed || this.ctx !== ctx) return;
     // Another change may have come in while the shifter was loading; apply the latest.
-    const latest = correctionSemitones(this.transpose, this.speedPercent);
-    if (!this.shifting && Math.abs(latest) < 0.01) return;
-    void shifter.schedule({ active: true, semitones: latest });
-    if (this.shifting) return;
-    this.shifting = shifter;
-    node.disconnect();
-    node.connect(shifter);
+    void shifter.schedule({ active: true, semitones: this.busCorrection(bus) });
+    if (this.shifting[bus]) return;
+    this.shifting[bus] = shifter;
+    node.disconnect(ctx.destination, bus);
+    node.connect(shifter, bus, 0);
     shifter.connect(ctx.destination);
     this.shiftLatency = await shifter.latency();
+  }
+
+  private dropShifters(): void {
+    for (const shifter of this.shifting) shifter?.disconnect();
+    this.shifting = [];
+    this.shifters = [];
+    this.shiftActive = false;
+    this.shiftLatency = 0;
+  }
+
+  /** Groups stems on buses by the transpose they were recorded at (bus 0: transpose 0). */
+  private assignBuses(): void {
+    const transposes = [0];
+    for (const lane of this.lanes.values()) {
+      let bus = transposes.indexOf(lane.recordTranspose);
+      if (bus === -1 && transposes.length < MAX_BUSES) {
+        transposes.push(lane.recordTranspose);
+        bus = transposes.length - 1;
+      }
+      if (bus === -1) console.warn(`[StemPlayer] Too many recorded transposes; a part recorded at ${lane.recordTranspose} plays unshifted.`);
+      lane.bus = Math.max(0, bus);
+    }
+    this.busTranspose = transposes;
+  }
+
+  private updateLength(): void {
+    this.totalSamples = Math.max(0, ...[...this.lanes.values()].map((l) => l.startSample + l.info.totalSamples));
+    this.duration = this.totalSamples / this.stemRate;
+  }
+
+  private stemConfig(id: string, lane: Lane, gain: number): MixerStemConfig {
+    return {
+      id,
+      channels: lane.info.channels,
+      totalSamples: lane.info.totalSamples,
+      gain,
+      startSample: lane.startSample,
+      bus: lane.bus,
+      baseGain: lane.baseGain,
+    };
+  }
+
+  /** The rate stems play at: in-memory audio for `addLocalStem` must be at this rate. */
+  get sampleRate(): number {
+    return this.stemRate;
+  }
+
+  /**
+   * Adds audio held in memory (an unsaved take) to the mix, or replaces it. Chunks are cut from
+   * it as the playhead needs them, like decoded ones.
+   */
+  addLocalStem(id: string, stem: LocalStem): void {
+    if (this.disposed) return;
+    if (this.lanes.has(id)) this.removeLocalStem(id);
+    const lane = newLane(
+      { sampleRate: this.stemRate, channels: stem.channels.length, totalSamples: stem.channels[0]?.length ?? 0, format: 'wav' },
+      {
+        startSample: Math.max(0, Math.round(stem.startSeconds * this.stemRate)),
+        recordTranspose: stem.recordTranspose,
+        baseGain: Math.pow(10, (stem.gainDb ?? 0) / 20),
+        local: stem.channels,
+      },
+    );
+    this.lanes.set(id, lane);
+    this.assignBuses();
+    this.updateLength();
+    const gain = effectiveGains(this.mix)[id] ?? 1;
+    this.send({ type: 'addStem', stem: this.stemConfig(id, lane, gain), totalSamples: this.totalSamples });
+    // A new bus may have been added: re-send every stem's bus.
+    for (const [otherId, other] of this.lanes) {
+      if (otherId !== id) this.send({ type: 'layout', stemId: otherId, startSample: other.startSample, bus: other.bus });
+    }
+    void this.applyPitch();
+    this.refill();
+  }
+
+  removeLocalStem(id: string): void {
+    const lane = this.lanes.get(id);
+    if (!lane?.local) return;
+    this.lanes.delete(id);
+    this.send({ type: 'removeStem', stemId: id });
+    this.updateLength();
+  }
+
+  /** Moves a stem in the song (a sync nudge of a recorded part), keeping its decoded audio. */
+  setStemStart(id: string, startSeconds: number): void {
+    const lane = this.lanes.get(id);
+    if (!lane) return;
+    lane.startSample = Math.max(0, Math.round(startSeconds * this.stemRate));
+    this.updateLength();
+    this.send({ type: 'layout', stemId: id, startSample: lane.startSample, bus: lane.bus });
+    this.refill();
+  }
+
+  /** Latency parts the browser reports for the current output and microphone. */
+  latencyParts(): LatencyParts {
+    const ctx = this.ctx;
+    const track = this.mic?.stream.getAudioTracks()[0];
+    const settings = track?.getSettings() as (MediaTrackSettings & { latency?: number }) | undefined;
+    return {
+      outputLatency: ctx?.outputLatency,
+      baseLatency: ctx?.baseLatency,
+      inputLatency: settings?.latency,
+      shifterLatency: this.shiftActive ? this.shiftLatency : 0,
+    };
+  }
+
+  /**
+   * Feeds the microphone into the mixer. Call before recording, from a tap (iOS needs the
+   * play-and-record session). The caller owns the stream and stops its tracks.
+   */
+  armRecording(stream: MediaStream): void {
+    this.disarmRecording();
+    setAudioSessionType('play-and-record');
+    this.mic = { stream, source: null, analyser: null };
+    this.connectMic();
+  }
+
+  disarmRecording(): void {
+    if (!this.mic) return;
+    this.send({ type: 'record', on: false });
+    this.mic.source?.disconnect();
+    this.mic.analyser?.disconnect();
+    this.mic = null;
+    this.captured = null;
+    setAudioSessionType('playback');
+  }
+
+  get armed(): boolean {
+    return this.mic !== null;
+  }
+
+  private connectMic(): void {
+    const ctx = this.ctx;
+    const mic = this.mic;
+    if (!ctx || !this.node || !mic || mic.source) return;
+    mic.source = ctx.createMediaStreamSource(mic.stream);
+    mic.source.connect(this.node, 0, 0);
+    if (typeof ctx.createAnalyser === 'function') {
+      mic.analyser = ctx.createAnalyser();
+      mic.analyser.fftSize = 2048;
+      mic.source.connect(mic.analyser);
+    }
+  }
+
+  /** Peak level (0–1) of the microphone over the last ~40 ms, for an input meter. */
+  micLevel(): number {
+    const analyser = this.mic?.analyser;
+    if (!analyser) return 0;
+    if (this.levelBuffer?.length !== analyser.fftSize) this.levelBuffer = new Float32Array(analyser.fftSize);
+    analyser.getFloatTimeDomainData(this.levelBuffer);
+    let peak = 0;
+    for (let i = 0; i < this.levelBuffer.length; i++) peak = Math.max(peak, Math.abs(this.levelBuffer[i]));
+    return peak;
+  }
+
+  /** Starts capturing microphone input; play() starts the song. */
+  startRecording(): void {
+    if (!this.mic) throw new Error('The microphone is not armed.');
+    this.captured = [];
+    this.send({ type: 'record', on: true });
+  }
+
+  get recording(): boolean {
+    return this.captured !== null;
+  }
+
+  /** Stops capturing and returns what came in (null when not recording). */
+  async stopRecording(): Promise<CapturedInput | null> {
+    const batches = this.captured;
+    if (!batches || !this.ctx) return null;
+    const stopped = new Promise<void>((resolve) => {
+      this.recordStopped = resolve;
+      setTimeout(resolve, 500); // a stuck context never answers
+    });
+    this.send({ type: 'record', on: false });
+    await stopped;
+    this.recordStopped = null;
+    this.captured = null;
+    return { batches, inputRate: this.ctx.sampleRate, stemRate: this.stemRate, latency: this.latencyParts() };
+  }
+
+  /**
+   * Measures the round-trip latency with clicks played over the speaker and picked up by the
+   * microphone (no headphones). Plays from the current position with the other stems silent.
+   * Returns seconds, or null when the clicks weren't heard.
+   */
+  async measureLatency(): Promise<number | null> {
+    if (!this.mic || !this.ctx) throw new Error('The microphone is not armed.');
+    const rate = this.stemRate;
+    const wasPlaying = this.playing;
+    if (wasPlaying) this.pause();
+    const start = this.positionSamples;
+    const click = new Float32Array(Math.round(rate * (CALIBRATION_LEAD + CALIBRATION_CLICKS * CALIBRATION_SPACING)));
+    const clicks: number[] = [];
+    for (let k = 0; k < CALIBRATION_CLICKS; k++) {
+      const at = Math.round((CALIBRATION_LEAD + k * CALIBRATION_SPACING) * rate);
+      clicks.push(start + at);
+      // 4 ms of a decaying 2 kHz burst: sharp onset, easy to find.
+      for (let i = 0; i < rate * 0.004; i++) click[at + i] = 0.9 * Math.sin((2 * Math.PI * 2000 * i) / rate) * (1 - i / (rate * 0.004));
+    }
+    const mix = this.mix;
+    this.setMix([...mix.map((lane) => ({ ...lane, muted: true, solo: false })), { id: CALIBRATION_ID, volume: 1, muted: false, solo: false }]);
+    // On bus 0, which already has its shifter if any: a new bus's shifter could arrive mid-measurement.
+    this.addLocalStem(CALIBRATION_ID, { channels: [click], startSeconds: start / rate, recordTranspose: 0 });
+    try {
+      this.startRecording();
+      this.play();
+      await new Promise((resolve) => setTimeout(resolve, (click.length / rate) * 1000 + 600));
+      this.pause();
+      const input = await this.stopRecording();
+      if (!input) return null;
+      const take = assembleTake(input.batches, { inputRate: input.inputRate, stemRate: rate, latencySeconds: 0 });
+      return take ? measureLatencyFromClicks(take, clicks, rate) : null;
+    } finally {
+      this.captured = null;
+      this.removeLocalStem(CALIBRATION_ID);
+      this.setMix(mix);
+      this.seek(start / rate);
+    }
   }
 
   /** Must be called from the tap/click handler so Safari lets the context resume. */
   play(): void {
     const ctx = this.ctx;
     if (!ctx || !this.node || this.playing || this.lanes.size === 0) return;
-    setAudioSessionType('playback');
+    setAudioSessionType(this.mic ? 'play-and-record' : 'playback');
     // At the end, the mixer rewinds to the start on 'play'. Ask for the start here rather than
     // after its next report: that report never comes while the context is suspended (iOS
     // suspends it in the background), and the song's start was dropped when it ended.
@@ -440,11 +766,12 @@ export class StemPlayer {
     this.stopTicking();
     if (this.bufferingTimer) clearTimeout(this.bufferingTimer);
     if (this.retryTimer) clearTimeout(this.retryTimer);
+    this.mic?.source?.disconnect();
+    this.mic = null;
     this.node?.port.close();
     this.node?.disconnect();
     this.node = null;
-    this.shifting?.disconnect();
-    this.shifting = null;
+    this.dropShifters();
     this.client?.dispose();
     this.client = null;
     this.lanes.clear();
@@ -475,8 +802,20 @@ export class StemPlayer {
     this.callbacks.onPosition?.(position / this.stemRate);
   }
 
-  private onReport(report: MixerReport): void {
+  private onMessage(message: MixerMessage): void {
     if (this.disposed) return;
+    if (message.type === 'input') {
+      this.captured?.push({ position: message.position, speed: message.speed, frames: message.frames });
+      return;
+    }
+    if (message.type === 'recordStopped') {
+      this.recordStopped?.();
+      return;
+    }
+    this.onReport(message);
+  }
+
+  private onReport(report: MixerReport): void {
     this.lastReport = report;
     if (report.ended && this.playing) {
       this.playing = false;
@@ -522,8 +861,7 @@ export class StemPlayer {
     const from = loop && reported >= loop.start && reported - margin < loop.start ? loop.start : Math.max(0, reported - margin);
     // Faster playback eats through the lookahead faster; keep the same lead in real time.
     const lookahead = Math.round(this.stemRate * LOOKAHEAD_SECONDS * Math.max(1, this.speedPercent / 100)) + margin;
-    return chunksAhead(from, lookahead, this.chunkSize, this.totalSamples, loop)
-      .filter((k) => k * this.chunkSize < lane.info.totalSamples);
+    return chunksAhead(from, lookahead, this.chunkSize, this.totalSamples, loop, lane.startSample, lane.info.totalSamples);
   }
 
   /** Drops chunks that are no longer ahead of the playhead and requests the missing ones. */
@@ -538,6 +876,15 @@ export class StemPlayer {
           lane.resident.delete(k);
           this.send({ type: 'drop', stemId: id, index: k });
         }
+      }
+      if (lane.local) {
+        for (const k of needed) {
+          if (lane.resident.has(k)) continue;
+          lane.resident.add(k);
+          const channels = lane.local.map((c) => c.slice(k * this.chunkSize, (k + 1) * this.chunkSize));
+          this.send({ type: 'chunk', stemId: id, index: k, channels }, channels.map((c) => c.buffer));
+        }
+        continue;
       }
       // Decodes for chunks a seek has left behind don't hold up the new position.
       let busy = needed.filter((k) => lane.inFlight.has(k)).length;

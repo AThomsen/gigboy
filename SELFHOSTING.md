@@ -213,8 +213,17 @@ worker and mixes them in one AudioWorklet, so even long songs with many stems fi
 memory. Stem files are kept in the browser's Cache Storage after the first play, so a song plays
 without a network connection once it has been opened. Stems count toward the band's storage quota.
 
+Any member can also **record their own part** over the stems. The browser encodes it as Ogg Opus
+and uploads it to the song: about 0.7 MB a minute, counted toward the band's quota. A part can be
+shared with the band or kept private to its recorder. Private parts are hidden from everyone else,
+including editors. Only editors can remove parts, so a private part stays until its recorder
+shares it with the band (an editor can then remove it) or the song is deleted.
+
 MP3 decoding uses [mpg123-decoder](https://github.com/eshaz/wasm-audio-decoders), a WebAssembly
-build of mpg123 (LGPL-2.1), loaded as a separate script.
+build of mpg123 (LGPL-2.1), loaded as a separate script. Recorded parts are encoded with
+[libopus-wasm](https://github.com/openclaw/libopus-wasm) and decoded with
+[opus-decoder](https://github.com/eshaz/wasm-audio-decoders), WebAssembly builds of libopus
+(BSD-3-Clause), so recording works without WebCodecs, on iOS 17 too.
 
 ## Data persistence
 
