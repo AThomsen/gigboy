@@ -4665,6 +4665,20 @@ input, select, textarea { font: inherit; color: var(--text); }
   max-height: 70vh;
   overflow-y: auto;
 }
+/* Phone: a full stems card floating over the chart covers all of it. Scrolled away it shrinks
+   to a mini player (play, time, seek); the rest is back when you scroll up to the card. */
+@media (max-width: 640px) {
+  .song-toolbar-tools-grid--floating .song-toolbar-tool-card--stems {
+    max-width: calc(100vw - 2.5rem);
+    padding: var(--space-sm) var(--space-md);
+  }
+  .song-toolbar-tools-grid--floating .song-stems .stems-tempo-controls,
+  .song-toolbar-tools-grid--floating .song-stems .stems-lanes,
+  .song-toolbar-tools-grid--floating .song-stems .stems-rec,
+  .song-toolbar-tools-grid--floating .song-stems .stems-import {
+    display: none;
+  }
+}
 .song-stems {
   --stems-progress: 0;
   display: flex;
