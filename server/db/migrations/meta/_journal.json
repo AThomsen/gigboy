@@ -190,6 +190,13 @@
       "when": 1796065664385,
       "tag": "0026_song_stem_recordings",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1796074339141,
+      "tag": "0027_song_stem_effects",
+      "breakpoints": true
     }
   ]
 }

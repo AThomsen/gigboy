@@ -4,6 +4,7 @@ import { StemDecoderClient } from './stems/stemDecoderProtocol';
 import { requestPersistentStorage } from './stems/stemCache';
 import type { MixerCommand, MixerMessage, MixerReport, MixerStemConfig, TapMessage } from './stems/stemMixer.worklet';
 import { calibrationSignal } from './stems/calibrationSignal';
+import type { StemEffectSettings } from './stems/stemEffects';
 import { analyzeRoundTrip, type InputBatch, type LatencyParts, type ReferenceBatch, type RoundTripAnalysis } from './stems/recordTake';
 import type { StreamInfo } from './stems/streamDecoder';
 import { correctionSemitones, createPitchShifter } from './stems/pitchShift';
@@ -119,6 +120,8 @@ export interface StemSource {
   recordTranspose?: number;
   /** Fixed playback gain in dB (a recorded part's normalization). */
   gainDb?: number;
+  /** A recorded part's effects. */
+  effects?: StemEffectSettings | null;
 }
 
 /** Audio held in memory instead of decoded from a file: an unsaved take, the calibration clicks. */
@@ -164,6 +167,7 @@ interface Lane {
   recordTranspose: number;
   baseGain: number;
   bus: number;
+  effects?: StemEffectSettings | null;
   /** In-memory audio (no decoder): chunks are cut from it. */
   local?: Float32Array[];
 }
@@ -284,6 +288,7 @@ export class StemPlayer {
         startSample: Math.max(0, Math.round((source?.startSeconds ?? 0) * rate)),
         recordTranspose: source?.recordTranspose ?? 0,
         baseGain: Math.pow(10, (source?.gainDb ?? 0) / 20),
+        effects: source?.effects ?? null,
       }));
     }
 
@@ -538,7 +543,16 @@ export class StemPlayer {
       startSample: lane.startSample,
       bus: lane.bus,
       baseGain: lane.baseGain,
+      effects: lane.effects ?? null,
     };
+  }
+
+  /** Changes a recorded part's effects while it plays. */
+  setStemEffects(id: string, effects: StemEffectSettings | null): void {
+    const lane = this.lanes.get(id);
+    if (!lane) return;
+    lane.effects = effects;
+    this.send({ type: 'effects', stemId: id, effects });
   }
 
   /** The rate stems play at: in-memory audio for `addLocalStem` must be at this rate. */

@@ -1,3 +1,5 @@
+import { processEffects, type StemEffectState } from './stemEffects';
+
 /**
  * The stem mixer's arithmetic, kept free of Web Audio so it can be tested in node. The
  * AudioWorklet (stemMixer.worklet.ts) runs `renderBlock` for every render quantum: all stems are
@@ -26,6 +28,10 @@ export interface MixStem {
   chunks: Map<number, Float32Array[]>;
   gain: number;
   targetGain: number;
+  /** A recorded part's effects (stemEffects.ts), run before `gain`. */
+  fx?: StemEffectState | null;
+  /** Gain before the effects (the part's normalisation), so their thresholds see a steady level. */
+  preGain?: number;
 }
 
 /** Output buses the mixer renders: the main bus plus three for parts recorded at other transposes. */
@@ -62,6 +68,8 @@ export interface MixState {
   stemList: MixStem[];
   /** Per-bus sums of the current frame, reused so the render loop doesn't allocate. */
   busSum: Float64Array;
+  /** Effect output of the current frame (left, right), reused likewise. */
+  fxOut: Float64Array;
 }
 
 export type BlockResult = 'idle' | 'played' | 'underrun' | 'ended';
@@ -83,6 +91,7 @@ export function createMixState(options: { chunkSize: number; stemRate: number; o
     stems: new Map(),
     stemList: [],
     busSum: new Float64Array(MAX_BUSES * 2),
+    fxOut: new Float64Array(2),
   };
 }
 
@@ -185,6 +194,12 @@ export function renderBlock(state: MixState, left: Float32Array, right: Float32A
         const nr = stem.channels > 1 ? sampleAt(stem, chunkSize, p1, 1) : nl;
         sl += (nl - sl) * t;
         sr += (nr - sr) * t;
+      }
+      if (stem.fx) {
+        // Runs every frame, also past the part's end, so the reverb tail rings out.
+        processEffects(stem.fx, (sl + sr) * 0.5 * (stem.preGain ?? 1), state.fxOut);
+        sl = state.fxOut[0];
+        sr = state.fxOut[1];
       }
       const bus = stem.bus !== undefined && stem.bus > 0 && stem.bus <= buses.length ? stem.bus : 0;
       sum[bus * 2] += sl * stem.gain;
