@@ -203,6 +203,46 @@ describe('StemPlayer coordinator', () => {
     player.dispose();
   });
 
+  it('replaces an AudioContext that stopped after running (iOS, after another app used the audio)', async () => {
+    const contexts: Array<{ state: string; onstatechange: (() => void) | null; close: () => Promise<void>; resume: () => Promise<void> }> = [];
+    vi.stubGlobal('AudioContext', function FakeAudioContext() {
+      const ctx = { ...fake.ctx, state: 'suspended', onstatechange: null, close: vi.fn(async () => {}), resume: vi.fn(async () => {}) };
+      contexts.push(ctx);
+      return ctx;
+    });
+    fake.infos = { a: { sampleRate: 44100, channels: 2, totalSamples: chunk * 10, format: 'mp3' } };
+    const player = new StemPlayer();
+    await player.load([{ id: 'a', url: '/a' }]);
+    for (const d of fake.decodes.splice(0)) d.resolve([new Float32Array(chunk), new Float32Array(chunk)]);
+    await flush();
+    player.setMasterVolume(0.5);
+    player.setLoop({ start: 4, end: 12 });
+    player.play();
+    contexts[0].state = 'running';
+    contexts[0].onstatechange?.();
+    player.seek(8);
+    player.pause();
+    // Spotify takes the audio; iOS leaves the context interrupted.
+    contexts[0].state = 'interrupted';
+    contexts[0].onstatechange?.();
+    fake.sent.length = 0;
+
+    player.play();
+    expect(contexts).toHaveLength(2);
+    expect(contexts[0].close).toHaveBeenCalled();
+    expect(contexts[1].resume).toHaveBeenCalled();
+    expect(player.isPlaying).toBe(true);
+    await flush();
+    // The new mixer gets the whole state and the decoded audio again, from the playhead on.
+    expect(fake.sent.map((m) => (m as MixerCommand).type)).toEqual(expect.arrayContaining(['config', 'speed', 'master', 'loop', 'seek', 'play']));
+    expect(sent('seek')[0].position).toBe(8 * 44100);
+    expect(sent('master')[0].value).toBe(0.5);
+    for (const d of fake.decodes.splice(0)) d.resolve([new Float32Array(chunk), new Float32Array(chunk)]);
+    await flush();
+    expect(sent('chunk').map((c) => c.index).sort()).toEqual([1, 2]);
+    player.dispose();
+  });
+
   it('keeps the loop start decoded while an A–B loop is on', async () => {
     fake.infos = { a: { sampleRate: 44100, channels: 2, totalSamples: chunk * 10, format: 'mp3' } };
     const player = new StemPlayer();
