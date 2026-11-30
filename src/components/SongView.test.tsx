@@ -379,7 +379,11 @@ describe('SongView actions', () => {
 
       expect(screen.getByRole('button', { name: 'Mute Vocals' })).toBeTruthy();
       expect(screen.getByRole('button', { name: 'Solo Drums' })).toBeTruthy();
+      // Volume and remove sit behind the stem's name.
+      expect(screen.queryByRole('button', { name: 'Remove Vocals stem' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Vocals settings' }));
       expect(screen.getByRole('button', { name: 'Remove Vocals stem' })).toBeTruthy();
+      expect(screen.getByRole('slider', { name: 'Vocals volume' })).toBeTruthy();
       expect(screen.getByRole('button', { name: /Remove all/ })).toBeTruthy();
     });
 
@@ -415,6 +419,9 @@ describe('SongView actions', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Show stems' }));
 
       expect(screen.getByRole('button', { name: 'Mute Vocals' }).getAttribute('aria-pressed')).toBe('true');
+      // A changed volume shows next to the name; the slider is behind it.
+      expect(screen.getByRole('button', { name: 'Vocals settings' }).textContent).toContain('50%');
+      fireEvent.click(screen.getByRole('button', { name: 'Vocals settings' }));
       expect((screen.getByRole('slider', { name: 'Vocals volume' }) as HTMLInputElement).value).toBe('0.5');
       // The drums stem's createdAt no longer matches, so its saved solo is dropped.
       expect(screen.getByRole('button', { name: 'Solo Drums' }).getAttribute('aria-pressed')).toBe('false');
@@ -459,9 +466,13 @@ describe('SongView actions', () => {
       expect(screen.getByRole('button', { name: 'Mute Harmony' })).toBeTruthy();
       expect(screen.getByLabelText('Only you hear this part')).toBeTruthy();
       expect(screen.getByRole('button', { name: "Mute Anna's part" })).toBeTruthy();
-      expect(screen.getByRole('button', { name: 'Edit Harmony' })).toBeTruthy();
-      expect(screen.queryByRole('button', { name: "Edit Anna's part" })).toBeNull();
-      fireEvent.click(screen.getByRole('button', { name: 'Edit Harmony' }));
+      // Someone else's part: volume only, no editing.
+      fireEvent.click(screen.getByRole('button', { name: "Anna's part settings" }));
+      expect(screen.getByRole('slider', { name: "Anna's part volume" })).toBeTruthy();
+      expect(screen.queryByRole('textbox', { name: 'Part name' })).toBeNull();
+      // Your own part: name, sharing and sync too.
+      fireEvent.click(screen.getByRole('button', { name: 'Harmony settings' }));
+      expect(screen.getByRole('textbox', { name: 'Part name' })).toBeTruthy();
       expect(screen.getByRole('radio', { name: /Only me/ }).getAttribute('aria-checked')).toBe('true');
       expect(screen.getByRole('slider', { name: 'Move the part earlier or later' })).toBeTruthy();
     });
