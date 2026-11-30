@@ -3,7 +3,11 @@ import {
   deleteAllSongStems,
   deleteSongStem,
   loadSongStems,
+  updateRecordedStem,
+  uploadRecordedStem,
   uploadSongStem,
+  type RecordedStemMeta,
+  type RecordedStemPatch,
   type SongStem,
 } from '../lib/songStems';
 import { collectStems, stemLengthsDiffer, type ImportedStem } from '../lib/stemImport';
@@ -195,7 +199,34 @@ export function useSongStems({ bandId, songId }: Params) {
     }
   }, [bandId, songId]);
 
-  return { stems, loading, progress, error, importStems, deleteStem, deleteAllStems };
+  /** Saves a recorded part; throws so the recorder can keep the take on failure. */
+  const saveRecordedStem = useCallback(
+    async (blob: Blob, meta: RecordedStemMeta): Promise<SongStem> => {
+      setError(null);
+      const saved = await uploadRecordedStem(bandId, songId, blob, meta);
+      setStems((prev) => [...prev, saved]);
+      return saved;
+    },
+    [bandId, songId],
+  );
+
+  /** Owner-only metadata change; the audio URL (and so the cached file) stays the same. */
+  const updateStem = useCallback(
+    async (stem: SongStem, patch: RecordedStemPatch) => {
+      setStems((prev) => prev.map((s) => (s.id === stem.id ? { ...s, ...patch } : s)));
+      try {
+        const saved = await updateRecordedStem(bandId, songId, stem, patch);
+        setStems((prev) => prev.map((s) => (s.id === stem.id ? saved : s)));
+      } catch (err) {
+        console.error('Failed to update stem', err);
+        setStems((prev) => prev.map((s) => (s.id === stem.id ? stem : s)));
+        setError(err instanceof Error ? err.message : 'Failed to update stem');
+      }
+    },
+    [bandId, songId],
+  );
+
+  return { stems, loading, progress, error, importStems, deleteStem, deleteAllStems, saveRecordedStem, updateStem };
 }
 
 export type SongStemsState = ReturnType<typeof useSongStems>;

@@ -81,6 +81,7 @@ const stemFiles = () => (existsSync(join(filesDir, 'song1', 'stems')) ? readdirS
 beforeAll(async () => {
   await h.ready;
   const app = express();
+  app.use(express.json());
   app.use((req, _res, next) => {
     const u = req.header('x-user-id');
     if (u) (req as unknown as { userId?: string }).userId = u;
@@ -196,5 +197,82 @@ describe('song stems', () => {
     expect(stemFiles()).toHaveLength(1);
     await deleteSongFiles('song1');
     expect(stemFiles()).toHaveLength(0);
+  });
+});
+
+describe('recorded parts', () => {
+  const R = '/api/bands/b1/songs/song3/stems';
+  const opus = Buffer.from('OggS-fake-opus-take');
+  const json = (body: unknown) => ({ body: JSON.stringify(body), headers: { 'content-type': 'application/json' } });
+  const patch = async (path: string, user: string, body: unknown) => {
+    const { body: b, headers } = json(body);
+    const res = await fetch(`${base}${path}`, { method: 'PATCH', headers: { 'x-user-id': user, ...headers }, body: b });
+    return { status: res.status, json: (await res.json()) as Record<string, any> }; // eslint-disable-line @typescript-eslint/no-explicit-any
+  };
+
+  beforeAll(async () => {
+    await h.exec(`
+      INSERT INTO songs (id, band_id, title, language, chordpro) VALUES ('song3', 'b1', 'Song Three', 'en', '');
+      UPDATE users SET full_name = 'Vera Viewer' WHERE id = 'viewer';
+    `);
+  });
+
+  it('lets any member (a viewer too) add an Opus part with its recording metadata', async () => {
+    const up = await call('POST', `${R}/recordings`, 'viewer', stemForm(opus, 'audio/ogg', {
+      label: '  Harmony  ', startMs: '12345.5', durationMs: '20000', recordTranspose: '2', recordSpeed: '80',
+      gainDb: '6.5', visibility: 'band', nudgeMs: '-20', waveformBars: '[0.1,0.9]',
+    }));
+    expect(up.status).toBe(200);
+    expect(up.json.stem).toMatchObject({
+      kind: 'recording', visibility: 'band', label: 'Harmony', startMs: 12345.5, nudgeMs: -20, durationMs: 20000,
+      recordTranspose: 2, recordSpeed: 80, gainDb: 6.5, mimeType: 'audio/ogg', sizeBytes: opus.length,
+      uploader: { id: 'viewer', displayName: 'Vera Viewer' },
+    });
+    expect(up.json.stem.name).toMatch(/^rec-[0-9a-f]{8}$/);
+    const dl = await call('GET', up.json.stem.downloadUrl, 'editor');
+    expect(dl.status).toBe(200);
+    expect(dl.buf.equals(opus)).toBe(true);
+  });
+
+  it('rejects non-Opus parts, strangers and reserved upload names', async () => {
+    expect((await call('POST', `${R}/recordings`, 'viewer', stemForm(opus, 'audio/mpeg'))).status).toBe(400);
+    expect((await call('POST', `${R}/recordings`, 'other', stemForm(opus, 'audio/ogg'))).status).toBe(403);
+    expect((await call('POST', `${R}/recordings`, 'viewer', new FormData())).status).toBe(400);
+    expect((await call('PUT', `${R}/rec-12345678`, 'editor', stemForm(opus))).status).toBe(400);
+    expect((await call('PUT', `${R}/vocals`, 'editor', stemForm(opus, 'audio/ogg'))).status).toBe(400);
+  });
+
+  it('hides private parts from everyone but their owner, as a 404', async () => {
+    const up = await call('POST', `${R}/recordings`, 'viewer', stemForm(opus, 'audio/ogg', { visibility: 'private' }));
+    const id = up.json.stem.id;
+    const own = (await call('GET', R, 'viewer')).json.stems.map((s: { id: string }) => s.id);
+    expect(own).toContain(id);
+    const editors = (await call('GET', R, 'editor')).json.stems.map((s: { id: string }) => s.id);
+    expect(editors).not.toContain(id);
+    expect((await call('GET', `${R}/${id}/download`, 'editor')).status).toBe(404);
+    expect((await call('DELETE', `${R}/${id}`, 'editor')).status).toBe(404);
+    expect((await patch(`${R}/${id}`, 'editor', { label: 'x' })).status).toBe(404);
+  });
+
+  it('lets only the owner rename, re-nudge and share a part', async () => {
+    const [stem] = (await call('GET', R, 'viewer')).json.stems.filter((s: { visibility: string }) => s.visibility === 'private');
+    const res = await patch(`${R}/${stem.id}`, 'viewer', { label: 'Take 2', nudgeMs: 5000, visibility: 'band' });
+    expect(res.status).toBe(200);
+    expect(res.json.stem).toMatchObject({ label: 'Take 2', nudgeMs: 1000, visibility: 'band' });
+    expect(res.json.stem.downloadUrl).toBe(stem.downloadUrl); // metadata only: the cached audio stays valid
+    expect((await patch(`${R}/${stem.id}`, 'viewer', { visibility: 'public' })).status).toBe(400);
+    expect((await patch(`${R}/${stem.id}`, 'editor', { label: 'Mine now' })).status).toBe(403);
+    expect((await call('GET', R, 'editor')).json.stems.map((s: { id: string }) => s.id)).toContain(stem.id);
+  });
+
+  it('lets viewers add but not delete; editors delete shared parts, and delete-all spares hidden ones', async () => {
+    const shared = (await call('GET', R, 'viewer')).json.stems;
+    expect((await call('DELETE', `${R}/${shared[0].id}`, 'viewer')).status).toBe(403);
+    expect((await call('DELETE', `${R}/${shared[0].id}`, 'editor')).status).toBe(200);
+
+    await call('POST', `${R}/recordings`, 'viewer', stemForm(opus, 'audio/ogg', { visibility: 'private' }));
+    const all = await call('DELETE', R, 'editor');
+    expect(all.json.deleted).toBe(1);
+    expect((await call('GET', R, 'viewer')).json.stems.map((s: { visibility: string }) => s.visibility)).toEqual(['private']);
   });
 });

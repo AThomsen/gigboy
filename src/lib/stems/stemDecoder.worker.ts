@@ -6,7 +6,7 @@
  */
 import { createPeakAccumulator } from '../../utils/waveform';
 import { getCachedStem } from './stemCache';
-import { blobSource, openStreamDecoder, type StreamDecoder } from './streamDecoder';
+import { blobSource, openStreamDecoder, ResampledDecoder, type StreamDecoder } from './streamDecoder';
 import type { DecoderRequest, DecoderResponse } from './stemDecoderProtocol';
 
 const scope = self as unknown as {
@@ -72,6 +72,18 @@ async function handle(request: DecoderRequest): Promise<void> {
       } finally {
         decoder.free();
       }
+      return;
+    }
+    case 'retarget': {
+      const info = await enqueue(request.stemId, async () => {
+        const decoder = decoders.get(request.stemId);
+        if (!decoder) throw new Error(`Stem ${request.stemId} is not open.`);
+        if (decoder.info.sampleRate === request.sampleRate) return decoder.info;
+        const resampled = new ResampledDecoder(decoder, request.sampleRate);
+        decoders.set(request.stemId, resampled);
+        return resampled.info;
+      });
+      scope.postMessage({ type: 'retargeted', id: request.id, info });
       return;
     }
     case 'close': {

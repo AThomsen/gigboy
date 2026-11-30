@@ -1,5 +1,8 @@
 import { MPEGDecoder } from 'mpg123-decoder';
+import { OpusDecoder } from 'opus-decoder';
 import { indexMp3, type Mp3Index } from './mp3Index';
+import { OPUS_RATE, opusPacketSamples as opusSamplesOf, readOggOpus, type OggOpusFile } from './oggOpus';
+import { resampledLength, resampleRange, RESAMPLE_HALF_WIDTH, sourceSpan } from './resample';
 
 /**
  * Incremental decoders for stem files. Each one decodes any sample range of a file straight from
@@ -13,7 +16,7 @@ export interface StreamInfo {
   channels: number;
   /** Playable samples per channel. */
   totalSamples: number;
-  format: 'mp3' | 'wav';
+  format: 'mp3' | 'wav' | 'opus';
   warning?: string;
 }
 
@@ -255,11 +258,205 @@ class WavStreamDecoder implements StreamDecoder {
   free(): void {}
 }
 
-/** Opens a stem file (MP3 or WAV, detected from its bytes) for incremental decoding. */
+/**
+ * Samples (48 kHz) decoded and discarded before a seek target. RFC 7845 asks for at least 80 ms,
+ * but CELT's energy prediction keeps converging audibly for ~250 ms after that; 0.5 s makes a
+ * seek decode match a straight-through decode, and costs 25 packets per seek.
+ */
+const OPUS_PREROLL = 24000;
+
+/**
+ * Ogg Opus (recorded parts). The whole file is small (~0.7 MB a minute), so it's read and split
+ * into packets once; ranges are then decoded from the packets, like MP3 frames.
+ */
+class OpusStreamDecoder implements StreamDecoder {
+  readonly info: StreamInfo;
+  private decoder: OpusDecoder | null = null;
+  private nextPacket = 0;
+  private pending: Float32Array[];
+  private pendingStart = 0;
+  private readonly rawEnd: number;
+
+  constructor(private readonly file: OggOpusFile) {
+    this.info = { sampleRate: OPUS_RATE, channels: file.head.channels, totalSamples: file.totalSamples, format: 'opus' };
+    this.pending = emptyChannels(this.info.channels);
+    const last = file.packets.length - 1;
+    this.rawEnd = last >= 0 ? file.packetStarts[last] + packetLength(file, last) : 0;
+  }
+
+  private startOf(packet: number): number {
+    return packet < this.file.packets.length ? this.file.packetStarts[packet] : this.rawEnd;
+  }
+
+  private get frontier(): number {
+    return this.startOf(this.nextPacket);
+  }
+
+  /** Index of the packet holding raw sample `raw` (the packet count past the end). */
+  private packetAt(raw: number): number {
+    const starts = this.file.packetStarts;
+    let lo = 0;
+    let hi = starts.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (starts[mid] <= raw) lo = mid + 1;
+      else hi = mid;
+    }
+    return Math.max(0, lo - 1);
+  }
+
+  /** Decodes packets [first, end), each padded or cut to its nominal length so the timeline never shifts. */
+  private decodePackets(first: number, end: number): Float32Array[][] {
+    const out: Float32Array[][] = [];
+    for (let p = first; p < end; p++) {
+      const length = packetLength(this.file, p);
+      let decoded: { channelData: Float32Array[] } | null = null;
+      try {
+        decoded = this.decoder!.decodeFrame(this.file.packets[p]);
+      } catch {
+        decoded = null;
+      }
+      out.push(
+        Array.from({ length: this.info.channels }, (_, c) => {
+          const data = decoded?.channelData[c] ?? decoded?.channelData[0];
+          if (data && data.length === length) return data;
+          const fixed = new Float32Array(length);
+          if (data) fixed.set(data.subarray(0, length));
+          return fixed;
+        }),
+      );
+    }
+    return out;
+  }
+
+  private async restartAt(raw: number): Promise<void> {
+    this.decoder?.free();
+    try {
+      this.decoder = new OpusDecoder({ channels: this.info.channels, preSkip: 0 });
+      await this.decoder.ready;
+    } catch (err) {
+      this.decoder = null;
+      throw describeDecoderStartError(err);
+    }
+    const target = Math.min(this.packetAt(raw), this.file.packets.length);
+    this.decodePackets(this.packetAt(Math.max(0, raw - OPUS_PREROLL)), target); // pre-roll, discarded
+    this.nextPacket = target;
+    this.pending = emptyChannels(this.info.channels);
+    this.pendingStart = this.frontier;
+  }
+
+  async decodeRange(from: number, count: number): Promise<Float32Array[]> {
+    const start = Math.max(0, from);
+    const end = Math.min(start + Math.max(0, count), this.info.totalSamples);
+    if (end <= start) return emptyChannels(this.info.channels);
+    const rawStart = start + this.file.head.preSkip;
+    const rawEnd = end + this.file.head.preSkip;
+
+    const continues = this.decoder !== null && rawStart >= this.pendingStart && rawStart <= this.frontier;
+    if (!continues) await this.restartAt(rawStart);
+
+    let needed = this.nextPacket;
+    while (needed < this.file.packets.length && this.startOf(needed) < rawEnd) needed++;
+    const packets = this.decodePackets(this.nextPacket, needed);
+    this.nextPacket = Math.max(this.nextPacket, needed);
+
+    const span = this.frontier - this.pendingStart;
+    const result: Float32Array[] = [];
+    const leftover: Float32Array[] = [];
+    for (let c = 0; c < this.info.channels; c++) {
+      const all = new Float32Array(Math.max(span, rawEnd - this.pendingStart));
+      all.set(this.pending[c]);
+      let p = this.pending[c].length;
+      for (const packet of packets) {
+        all.set(packet[c], p);
+        p += packet[c].length;
+      }
+      result.push(all.slice(rawStart - this.pendingStart, rawEnd - this.pendingStart));
+      leftover.push(all.slice(rawEnd - this.pendingStart, span));
+    }
+    this.pending = leftover;
+    this.pendingStart = rawEnd;
+    return result;
+  }
+
+  free(): void {
+    this.decoder?.free();
+    this.decoder = null;
+  }
+}
+
+function packetLength(file: OggOpusFile, index: number): number {
+  const next = index + 1 < file.packetStarts.length ? file.packetStarts[index + 1] : null;
+  if (next !== null) return next - file.packetStarts[index];
+  // Last packet: its own TOC says how long it is.
+  return opusSamplesOf(file.packets[index]);
+}
+
+
+/**
+ * Plays a decoder at another sample rate (Opus parts are 48 kHz; the stems usually 44.1 kHz).
+ * Keeps the source samples at the end of the last range, so consecutive ranges continue the
+ * inner decoder instead of seeking it back for the resampler's overlap.
+ */
+export class ResampledDecoder implements StreamDecoder {
+  readonly info: StreamInfo;
+  private tail: { first: number; channels: Float32Array[] } | null = null;
+
+  constructor(private readonly inner: StreamDecoder, targetRate: number) {
+    this.info = {
+      ...inner.info,
+      sampleRate: targetRate,
+      totalSamples: resampledLength(inner.info.totalSamples, inner.info.sampleRate, targetRate),
+    };
+  }
+
+  async decodeRange(from: number, count: number): Promise<Float32Array[]> {
+    const start = Math.max(0, from);
+    const end = Math.min(start + Math.max(0, count), this.info.totalSamples);
+    if (end <= start) return emptyChannels(this.info.channels);
+    const srcRate = this.inner.info.sampleRate;
+    const dstRate = this.info.sampleRate;
+    const span = sourceSpan(start, end - start, srcRate, dstRate);
+    const first = Math.max(0, span.first);
+    const srcEnd = Math.min(span.end, this.inner.info.totalSamples);
+
+    let source: Float32Array[];
+    const tail = this.tail;
+    const tailEnd = tail ? tail.first + tail.channels[0].length : -1;
+    if (tail && tail.first <= first && tailEnd >= first && tailEnd <= srcEnd) {
+      const more = await this.inner.decodeRange(tailEnd, srcEnd - tailEnd);
+      source = tail.channels.map((c, i) => {
+        const keep = c.subarray(first - tail.first);
+        const joined = new Float32Array(keep.length + (more[i]?.length ?? 0));
+        joined.set(keep);
+        if (more[i]) joined.set(more[i], keep.length);
+        return joined;
+      });
+    } else {
+      source = await this.inner.decodeRange(first, srcEnd - first);
+    }
+
+    const keep = 2 * RESAMPLE_HALF_WIDTH + 2;
+    const length = source[0]?.length ?? 0;
+    this.tail = { first: first + Math.max(0, length - keep), channels: source.map((c) => c.slice(Math.max(0, length - keep))) };
+    return source.map((c) => resampleRange(c, first, start, end - start, srcRate, dstRate));
+  }
+
+  free(): void {
+    this.inner.free();
+    this.tail = null;
+  }
+}
+
+/** Opens a stem file (MP3, WAV or Ogg Opus, detected from its bytes) for incremental decoding. */
 export async function openStreamDecoder(source: ByteSource): Promise<StreamDecoder> {
   const head = await source.read(0, Math.min(12, source.size));
-  if (String.fromCharCode(...head.subarray(0, 4)) === 'RIFF') {
+  const magic = String.fromCharCode(...head.subarray(0, 4));
+  if (magic === 'RIFF') {
     return new WavStreamDecoder(source, await parseWav(source));
+  }
+  if (magic === 'OggS') {
+    return new OpusStreamDecoder(readOggOpus(await source.read(0, source.size)));
   }
   // The frame scan needs the whole file once; only the index is kept afterwards.
   const index = indexMp3(await source.read(0, source.size));

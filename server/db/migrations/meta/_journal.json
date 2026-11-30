@@ -183,6 +183,13 @@
       "when": 1795968281418,
       "tag": "0025_song_member_capo",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796065664385,
+      "tag": "0026_song_stem_recordings",
+      "breakpoints": true
     }
   ]
 }

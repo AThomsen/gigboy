@@ -85,6 +85,8 @@ vi.mock('../hooks/useSongStems', () => ({
     importStems: vi.fn(),
     deleteStem: vi.fn(),
     deleteAllStems: vi.fn(),
+    saveRecordedStem: vi.fn(),
+    updateStem: vi.fn(),
   }),
 }));
 
@@ -436,6 +438,32 @@ describe('SongView actions', () => {
       expect(screen.getByRole('button', { name: 'Mute Vocals' })).toBeTruthy();
       expect(screen.queryByRole('button', { name: /Import stems/ })).toBeNull();
       expect(screen.queryByRole('button', { name: /Remove/ })).toBeNull();
+      // …but they can record their own part.
+      expect(screen.getByRole('button', { name: /Record part/ })).toBeTruthy();
+    });
+
+    it('shows recorded parts by name and recorder, with edit controls only for their owner', () => {
+      mocks.bands = [{ id: 'band-1', memberRoles: { 'user-1': 'viewer' } }];
+      const part = (id: string, owner: string, extra: Record<string, unknown> = {}) => ({
+        ...stem(id, `rec-${id}`), kind: 'recording', mimeType: 'audio/ogg', startMs: 30000,
+        uploader: { id: owner, displayName: owner === 'user-1' ? 'Me' : 'Anna' }, ...extra,
+      });
+      mocks.stems = [
+        stem('s1', 'vocals'),
+        part('p1', 'user-1', { label: 'Harmony', visibility: 'private' }),
+        part('p2', 'user-2'),
+      ];
+      render(<SongView song={baseSong} bandId="band-1" />);
+      fireEvent.click(screen.getByRole('button', { name: 'Show stems' }));
+
+      expect(screen.getByRole('button', { name: 'Mute Harmony' })).toBeTruthy();
+      expect(screen.getByLabelText('Only you hear this part')).toBeTruthy();
+      expect(screen.getByRole('button', { name: "Mute Anna's part" })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Edit Harmony' })).toBeTruthy();
+      expect(screen.queryByRole('button', { name: "Edit Anna's part" })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Edit Harmony' }));
+      expect(screen.getByRole('radio', { name: /Only me/ }).getAttribute('aria-checked')).toBe('true');
+      expect(screen.getByRole('slider', { name: 'Move the part earlier or later' })).toBeTruthy();
     });
   });
 });

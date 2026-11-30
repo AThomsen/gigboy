@@ -34,7 +34,7 @@ import {
 } from './demoSeedData';
 import type { BandLogoAsset } from '../bandLogos';
 import type { SongRecording } from '../songRecordings';
-import type { SongStem } from '../songStems';
+import type { RecordedStemMeta, RecordedStemPatch, SongStem } from '../songStems';
 
 const STORAGE_KEY = 'gigboy-demo-store';
 /** Bump when the seeded sample data changes, so returning visitors get the new content. */
@@ -1270,6 +1270,36 @@ export function putStem(
     waveformBars: meta.waveformBars,
   };
   state.stems[songId] = [...(state.stems[songId] ?? []).filter((s) => s.name !== name), stem];
+  persist();
+  return stem;
+}
+
+export function addRecordedStem(bandId: string, songId: string, blob: Blob, meta: RecordedStemMeta): SongStem {
+  assertBand(bandId);
+  const id = genId('stem');
+  const stem: SongStem = {
+    id,
+    name: `rec-${id.slice(-8).toLowerCase()}`,
+    downloadUrl: URL.createObjectURL(blob),
+    sizeBytes: blob.size,
+    mimeType: 'audio/ogg',
+    sortOrder: 1000,
+    createdAt: now(),
+    kind: 'recording',
+    uploader: { id: state.user.id, displayName: state.user.fullName || state.user.username || 'You' },
+    ...meta,
+  };
+  state.stems[songId] = [...(state.stems[songId] ?? []), stem];
+  persist();
+  return stem;
+}
+
+export function updateStem(bandId: string, songId: string, stemId: string, patch: RecordedStemPatch): SongStem {
+  assertBand(bandId);
+  const list = state.stems[songId] ?? [];
+  const stem = list.find((s) => s.id === stemId);
+  if (!stem) throw new Error('Stem not found.');
+  Object.assign(stem, patch);
   persist();
   return stem;
 }

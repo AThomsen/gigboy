@@ -14,6 +14,16 @@ export const STEM_ACCEPTED_MIME_TYPES = [
   'audio/vnd.wave',
 ];
 
+/** Recorded parts are Ogg Opus, encoded in the browser (src/lib/stems/opusEncode.ts). */
+export const RECORDED_STEM_MIME_TYPES = ['audio/ogg', 'audio/opus'];
+
+/** Upload names are reserved from this prefix; the server names recorded parts `rec-<id>`. */
+export const RECORDED_STEM_PREFIX = 'rec-';
+
+export const STEM_LABEL_MAX_LENGTH = 80;
+/** Bounds for the manual sync nudge of a recorded part. */
+export const STEM_NUDGE_MAX_MS = 1000;
+
 /** Stem keys are short slugs (`vocals`, `lead_vocals`, `click`) — they appear in URLs. */
 export const STEM_NAME_RE = /^[a-z0-9_-]{1,40}$/;
 
@@ -26,7 +36,7 @@ export const stemUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: STEM_MAX_SIZE_BYTES },
   fileFilter: (_req, file, cb) => {
-    if (!STEM_ACCEPTED_MIME_TYPES.includes(file.mimetype)) {
+    if (!STEM_ACCEPTED_MIME_TYPES.includes(file.mimetype) && !RECORDED_STEM_MIME_TYPES.includes(file.mimetype)) {
       cb(new Error('INVALID_FILE_TYPE'));
       return;
     }
@@ -51,7 +61,13 @@ export function parseWaveformBars(raw: unknown): number[] | null {
 }
 
 /** Maps a DB row to the wire shape `SongStem` (src/lib/songStems.ts) expects. */
-export function songStemToApi(row: SongStemRow, urlBase: string) {
+/** Current name/avatar of a stem's uploader (looked up, not stored on the stem). */
+export interface StemUploader {
+  displayName: string;
+  avatar: string | null;
+}
+
+export function songStemToApi(row: SongStemRow, urlBase: string, uploader?: StemUploader) {
   return removeNullish({
     id: row.id,
     name: row.name,
@@ -63,5 +79,34 @@ export function songStemToApi(row: SongStemRow, urlBase: string) {
     sortOrder: row.sortOrder,
     createdAt: row.createdAt.toISOString(),
     waveformBars: Array.isArray(row.waveformBars) && row.waveformBars.length ? row.waveformBars : undefined,
+    kind: row.kind,
+    visibility: row.visibility,
+    label: row.label,
+    startMs: row.startMs,
+    nudgeMs: row.nudgeMs,
+    recordTranspose: row.recordTranspose,
+    recordSpeed: row.recordSpeed,
+    gainDb: row.gainDb,
+    uploader: row.uploaderUserId
+      ? removeNullish({ id: row.uploaderUserId, displayName: uploader?.displayName, avatar: uploader?.avatar })
+      : undefined,
   });
+}
+
+/** Trims a free-text label; empty becomes null. */
+export function parseStemLabel(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const label = raw.trim().slice(0, STEM_LABEL_MAX_LENGTH);
+  return label || null;
+}
+
+export function parseStemVisibility(raw: unknown): 'band' | 'private' | null {
+  return raw === 'band' || raw === 'private' ? raw : null;
+}
+
+/** A finite number clamped to [min, max], or `fallback` when missing/invalid. */
+export function parseClampedNumber(raw: unknown, min: number, max: number, fallback: number): number {
+  if (raw === undefined || raw === null || raw === '') return fallback;
+  const n = Number(raw);
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
 }

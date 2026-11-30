@@ -1,4 +1,4 @@
-import { type AnyPgColumn, pgTable, text, integer, bigint, timestamp, jsonb, boolean, primaryKey, check, unique, uniqueIndex } from 'drizzle-orm/pg-core';
+import { type AnyPgColumn, pgTable, text, integer, bigint, timestamp, jsonb, boolean, doublePrecision, real, primaryKey, check, unique, uniqueIndex } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 
 export const users = pgTable(
@@ -356,6 +356,22 @@ export const songStems = pgTable(
     waveformBars: jsonb('waveform_bars').$type<number[]>(),
     sortOrder: integer('sort_order').notNull().default(0),
     uploaderUserId: text('uploader_user_id').references(() => users.id, { onDelete: 'set null' }),
+    /** `upload` (imported from a separator) or `recording` (a member's own part, Opus). */
+    kind: text('kind').$type<'upload' | 'recording'>().notNull().default('upload'),
+    /** `band` (every member hears it) or `private` (only the uploader sees it). */
+    visibility: text('visibility').$type<'band' | 'private'>().notNull().default('band'),
+    /** Free-text title of a recorded part ("Anna's harmony"); uploads go by `name`. */
+    label: text('label'),
+    /** Song position where the audio starts — recordings rarely start at 0. */
+    startMs: doublePrecision('start_ms').notNull().default(0),
+    /** Manual sync correction on top of `startMs`, adjustable by the owner after recording. */
+    nudgeMs: doublePrecision('nudge_ms').notNull().default(0),
+    /** Stem-player transpose (semitones) the part was recorded at; playback shifts it by the difference. */
+    recordTranspose: integer('record_transpose').notNull().default(0),
+    /** Player speed (percent) while recording; the take is stretched back to 100 % before upload. */
+    recordSpeed: integer('record_speed').notNull().default(100),
+    /** Playback gain (dB) that normalizes a recorded part; the stored audio is untouched. */
+    gainDb: real('gain_db').notNull().default(0),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
