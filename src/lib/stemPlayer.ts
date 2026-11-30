@@ -3,8 +3,7 @@ import { chunksAhead, MAX_BUSES, type LoopRegion as SampleLoop } from './stems/m
 import { StemDecoderClient } from './stems/stemDecoderProtocol';
 import { requestPersistentStorage } from './stems/stemCache';
 import type { MixerCommand, MixerMessage, MixerReport, MixerStemConfig, TapMessage } from './stems/stemMixer.worklet';
-import { measureRoundTrip, type InputBatch, type LatencyParts, type ReferenceBatch } from './stems/recordTake';
-import type { DelayEstimate } from './stems/delayEstimate';
+import { analyzeRoundTrip, type InputBatch, type LatencyParts, type ReferenceBatch, type RoundTripAnalysis } from './stems/recordTake';
 import type { StreamInfo } from './stems/streamDecoder';
 import { correctionSemitones, createPitchShifter } from './stems/pitchShift';
 import type { StretchNode } from 'signalsmith-stretch';
@@ -178,7 +177,7 @@ function isResamplable(info: StreamInfo): boolean {
 }
 
 /** Calibration sweeps: count, spacing, length and lead-in (seconds). */
-const CALIBRATION_SWEEPS = 8;
+const CALIBRATION_SWEEPS = 12;
 const CALIBRATION_SPACING = 0.6;
 const CALIBRATION_SWEEP = 0.25;
 const CALIBRATION_LEAD = 0.3;
@@ -716,11 +715,11 @@ export class StemPlayer {
   }
 
   /**
-   * Measures the round trip from the speakers back into the microphone with frequency sweeps
-   * (no headphones), the other stems silent. Plays from the current position. Null when the
-   * sweeps weren't heard clearly.
+   * Measures the round trip from the output back into the microphone with frequency sweeps, the
+   * other stems silent: over the speaker, or with headphones an earbud held to their microphone.
+   * Plays from the current position. Returns the match and how loud the microphone heard it.
    */
-  async measureLatency(): Promise<DelayEstimate | null> {
+  async measureLatency(): Promise<RoundTripAnalysis> {
     if (!this.mic || !this.ctx) throw new Error('The microphone is not armed.');
     const rate = this.stemRate;
     if (this.playing) this.pause();
@@ -736,7 +735,7 @@ export class StemPlayer {
       await new Promise((resolve) => setTimeout(resolve, (signal.length / rate) * 1000 + 900));
       this.pause();
       const input = await this.stopRecording();
-      return input ? measureRoundTrip(input.batches, input.reference, input.inputRate) : null;
+      return input ? analyzeRoundTrip(input.batches, input.reference, input.inputRate) : { best: null, inputPeak: 0 };
     } finally {
       this.captured = null;
       this.reference = null;
