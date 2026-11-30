@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
-import { Lock, Mic, Minus, Pause, Pencil, Play, Plus, Repeat, Trash2, Upload, Users, X } from 'lucide-react';
+import { Lock, Mic, Minus, Pause, Play, Plus, Repeat, Trash2, Upload, Users, X } from 'lucide-react';
 import { isRecordedStem, stemStartSeconds, type RecordedStemPatch, type SongStem } from '../lib/songStems';
 import type { SongStemsState } from '../hooks/useSongStems';
 import { NUDGE_RANGE_MS, TAKE_STEM_ID, useStemRecording } from '../hooks/useStemRecording';
 import { useAuth } from '../context/AuthContext';
 import StemRecordPanel from './StemRecordPanel';
+import HoldPicker from './HoldPicker';
 import { useScreenWakeLock } from '../hooks/useScreenWakeLock';
 import { FULL_MIX_STEMS, STEM_IMPORT_ACCEPT, stemColor } from '../lib/stemImport';
 import { MAX_SPEED_PERCENT, MAX_TRANSPOSE, MIN_SPEED_PERCENT, normalizeLoop, StemPlayer, type LaneMix } from '../lib/stemPlayer';
@@ -26,6 +27,14 @@ interface Props {
 }
 
 const SPEED_STEP = 5;
+
+const SPEED_OPTIONS = Array.from(
+  { length: (MAX_SPEED_PERCENT - MIN_SPEED_PERCENT) / SPEED_STEP + 1 },
+  (_, i) => MIN_SPEED_PERCENT + i * SPEED_STEP,
+).map((value) => ({ value, label: `${value}%` }));
+
+/** Touch screens get hold-and-drag pickers instead of −/+ buttons. */
+const COARSE_POINTER = typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches === true;
 /** Pointer travel (px) that turns a tap (seek) into a drag (loop selection). */
 const DRAG_THRESHOLD_PX = 6;
 /** How close (px) to a loop edge a drag must start to move that edge instead of drawing a new loop. */
@@ -103,6 +112,14 @@ interface LoopDrag {
 function pitchLabel(transpose: number, songKey: string | undefined): string {
   if (songKey) return `Key of ${transpose === 0 ? songKey : transposeChord(songKey.replace(/^H/i, 'B'), transpose)}`;
   return transpose === 0 ? 'Original key' : `${transpose > 0 ? '+' : ''}${transpose} st`;
+}
+
+/** Short pitch name for the touch picker: the key it plays in and the shift, e.g. "Bb (+2)". */
+function pitchShortLabel(transpose: number, songKey: string | undefined): string {
+  const shift = `${transpose > 0 ? '+' : ''}${transpose}`;
+  if (!songKey) return transpose === 0 ? 'Original key' : `${shift} st`;
+  const key = transpose === 0 ? songKey : transposeChord(songKey.replace(/^H/i, 'B'), transpose);
+  return transpose === 0 ? key : `${key} (${shift})`;
 }
 
 function formatTime(seconds: number): string {
@@ -195,6 +212,50 @@ function RecordedStemEditor({
   );
 }
 
+function LaneToggles({ title, lane, onChange }: { title: string; lane: LaneMix; onChange: (patch: Partial<LaneMix>) => void }) {
+  return (
+    <>
+      <button
+        type="button"
+        className={`stems-toggle${lane.muted ? ' stems-toggle--mute' : ''}`}
+        onClick={() => onChange({ muted: !lane.muted })}
+        aria-pressed={lane.muted}
+        aria-label={`Mute ${title}`}
+      >
+        M
+      </button>
+      <button
+        type="button"
+        className={`stems-toggle${lane.solo ? ' stems-toggle--solo' : ''}`}
+        onClick={() => onChange({ solo: !lane.solo })}
+        aria-pressed={lane.solo}
+        aria-label={`Solo ${title}`}
+      >
+        S
+      </button>
+    </>
+  );
+}
+
+function VolumeSlider({ title, volume, onChange }: { title: string; volume: number; onChange: (volume: number) => void }) {
+  return (
+    <label className="stems-rec-nudge">
+      <span className="stems-hint">Volume {Math.round(volume * 100)}%</span>
+      <input
+        type="range"
+        className="stems-volume"
+        min={0}
+        max={1.5}
+        step={0.01}
+        value={volume}
+        onChange={(e) => onChange(Number(e.target.value))}
+        onDoubleClick={() => onChange(1)}
+        aria-label={`${title} volume`}
+      />
+    </label>
+  );
+}
+
 function NudgeSlider({ value, onChange, onCommit }: { value: number; onChange: (ms: number) => void; onCommit?: () => void }) {
   return (
     <label className="stems-rec-nudge">
@@ -273,6 +334,10 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, chartT
   const [transpose, setTranspose] = useState(initialSettings.transpose);
   const durationRef = useRef(0);
   const closeRecordingRef = useRef<() => void>(() => {});
+  const pitchOptions = useMemo(
+    () => Array.from({ length: MAX_TRANSPOSE * 2 + 1 }, (_, i) => i - MAX_TRANSPOSE).map((value) => ({ value, label: pitchShortLabel(value, songKey) })),
+    [songKey],
+  );
   const recording = useStemRecording({
     playerRef,
     transpose,
@@ -282,7 +347,8 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, chartT
   });
   closeRecordingRef.current = recording.close;
   const [takeLane, setTakeLane] = useState<LaneMix>({ id: TAKE_STEM_ID, volume: 1, muted: false, solo: false });
-  const [editingId, setEditingId] = useState<string | null>(null);
+  /** The lane whose volume and other settings are open (one at a time). */
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   /** Recording (or turning it into a take): transport, speed, pitch and loop stay put. */
   const recLocked = recording.phase === 'recording' || recording.phase === 'processing';
   // Read when the stems finish loading, to start a restored loop from its top.
@@ -588,8 +654,8 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, chartT
         </>
       )}
       {canEdit && stems.length > 0 && !busy && (
-        <button type="button" className="stems-btn stems-btn--quiet" onClick={() => void handleDeleteAll()}>
-          <Trash2 size={14} /> Remove all
+        <button type="button" className="stems-btn stems-btn--quiet" onClick={() => void handleDeleteAll()} aria-label="Remove all stems" title="Remove all stems">
+          <Trash2 size={14} />
         </button>
       )}
     </div>
@@ -625,48 +691,32 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, chartT
   return (
     <div className="song-stems" ref={rootRef}>
       <div className="stems-transport">
-        <button
-          type="button"
-          className="stems-play"
-          onClick={togglePlay}
-          disabled={!ready || recording.phase === 'processing' || recording.phase === 'saving'}
-          aria-label={recording.phase === 'recording' ? 'Stop recording' : playing ? 'Pause stems' : 'Play stems'}
-        >
-          {playing ? <Pause size={20} /> : <Play size={20} />}
-        </button>
-        <span className="stems-time">
-          <span ref={timeRef}>0:00</span> / {formatTime(duration)}
-        </span>
-        <div
-          className="stems-seek"
-          role="slider"
-          tabIndex={0}
-          aria-label="Seek"
-          aria-valuemin={0}
-          aria-valuemax={Math.round(duration)}
-          aria-valuetext="Playback position"
-          aria-keyshortcuts="[ ]"
-          title="Tap to seek, drag to loop"
-          onKeyDown={handleSeekKey}
-          {...waveHandlers}
-        >
-          <div className="stems-seek-track" />
-          {loopRegion}
-          {pendingMarker !== null && duration > 0 && (
-            <div className="stems-seek-marker" style={{ left: `${(pendingMarker / duration) * 100}%` }} />
-          )}
-          <div className="stems-seek-fill" />
-          <div className="stems-playhead" />
+        <div className="stems-play-group">
+          <button
+            type="button"
+            className={`stems-play${buffering ? ' stems-play--buffering' : ''}`}
+            onClick={togglePlay}
+            disabled={!ready || recording.phase === 'processing' || recording.phase === 'saving'}
+            aria-label={recording.phase === 'recording' ? 'Stop recording' : playing ? 'Pause stems' : 'Play stems'}
+          >
+            {playing ? <Pause size={20} /> : <Play size={20} />}
+          </button>
+          {/* Loading shows in place of the time, buffering as a ring on the play button: nothing moves. */}
+          <span className="stems-time">
+            {loadProgress ? `Loading ${loadProgress.loaded}/${loadProgress.total}` : <span ref={timeRef}>0:00</span>}
+          </span>
+          <span className="stems-sr-only" role="status">
+            {loadProgress ? `Loading stems ${loadProgress.loaded} of ${loadProgress.total}` : buffering ? 'Buffering' : ''}
+          </span>
         </div>
-      </div>
-
-      {(buffering || loadProgress) && (
-        <span className="stems-hint" role="status">
-          {loadProgress ? `Loading stems ${loadProgress.loaded} / ${loadProgress.total}` : 'Buffering…'}
-        </span>
-      )}
-
       <fieldset className="stems-tempo-controls" disabled={recLocked}>
+        {COARSE_POINTER ? (
+          <>
+            <HoldPicker label="Speed" options={SPEED_OPTIONS} value={speed} neutral={100} onChange={setSpeed} disabled={recLocked} />
+            <HoldPicker label="Pitch" options={pitchOptions} value={transpose} neutral={0} onChange={setTranspose} disabled={recLocked} />
+          </>
+        ) : (
+          <>
         <div className="stems-stepper" role="group" aria-label="Speed">
           <button
             type="button"
@@ -713,7 +763,7 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, chartT
             title="Reset pitch"
             aria-label={`${pitchLabel(transpose, songKey)}${transpose !== 0 ? ', reset' : ''}`}
           >
-            {pitchLabel(transpose, songKey)}
+            {pitchShortLabel(transpose, songKey)}
           </button>
           <button
             type="button"
@@ -725,30 +775,60 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, chartT
             <Plus size={14} />
           </button>
         </div>
-        {chartTranspose !== 0 && chartTranspose !== transpose && Math.abs(chartTranspose) <= MAX_TRANSPOSE && (
-          <button type="button" className="stems-btn stems-btn--quiet" onClick={() => setTranspose(chartTranspose)}>
-            Match chords ({pitchLabel(chartTranspose, songKey)})
-          </button>
-        )}
-        {loop ? (
-          <div className="stems-loop-chip" role="group" aria-label="Loop">
-            <button
-              type="button"
-              className={`stems-btn${loopOn ? ' stems-btn--active' : ''}`}
-              onClick={() => setLoopOn((on) => !on)}
-              aria-pressed={loopOn}
-              aria-label={`Loop ${formatTime(loop.start)} to ${formatTime(loop.end)}`}
-            >
-              <Repeat size={14} /> {formatTime(loop.start)}–{formatTime(loop.end)}
-            </button>
-            <button type="button" className="stems-btn stems-btn--quiet" onClick={clearLoop} aria-label="Clear loop">
-              <X size={14} />
-            </button>
-          </div>
-        ) : (
-          ready && <span className="stems-hint stems-loop-hint">Drag across a waveform to loop</span>
+          </>
         )}
       </fieldset>
+      </div>
+      {/* Loop and match-chords: a small row of their own, only when there's something to show. */}
+      {(loop || (chartTranspose !== 0 && chartTranspose !== transpose && Math.abs(chartTranspose) <= MAX_TRANSPOSE)) && (
+        <div className="stems-extras">
+          {chartTranspose !== 0 && chartTranspose !== transpose && Math.abs(chartTranspose) <= MAX_TRANSPOSE && (
+            <button type="button" className="stems-chip" onClick={() => setTranspose(chartTranspose)} disabled={recLocked}>
+              Match chords ({pitchShortLabel(chartTranspose, songKey)})
+            </button>
+          )}
+          {loop ? (
+            <div className="stems-loop-chip" role="group" aria-label="Loop">
+              <button
+                type="button"
+                className={`stems-chip${loopOn ? ' stems-chip--on' : ''}`}
+                onClick={() => setLoopOn((on) => !on)}
+                disabled={recLocked}
+                aria-pressed={loopOn}
+                aria-label={`Loop ${formatTime(loop.start)} to ${formatTime(loop.end)}`}
+              >
+                <Repeat size={12} /> {formatTime(loop.start)}–{formatTime(loop.end)}
+              </button>
+              <button type="button" className="stems-chip stems-chip--quiet" onClick={clearLoop} aria-label="Clear loop" disabled={recLocked}>
+                <X size={12} />
+              </button>
+            </div>
+          ) : null}
+        </div>
+      )}
+
+      <div
+        className="stems-seek"
+        role="slider"
+        tabIndex={0}
+        aria-label="Seek"
+        aria-valuemin={0}
+        aria-valuemax={Math.round(duration)}
+        aria-valuetext="Playback position"
+        aria-keyshortcuts="[ ]"
+        title="Tap to seek, drag to loop"
+        onKeyDown={handleSeekKey}
+        {...waveHandlers}
+      >
+        <div className="stems-seek-track" />
+        {loopRegion}
+        {pendingMarker !== null && duration > 0 && (
+          <div className="stems-seek-marker" style={{ left: `${(pendingMarker / duration) * 100}%` }} />
+        )}
+        <div className="stems-seek-fill" />
+        <div className="stems-playhead" />
+      </div>
+
 
       <ul className="stems-lanes">
         {stems.map((stem) => {
@@ -758,89 +838,68 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, chartT
           const recorded = isRecordedStem(stem);
           const mine = recorded && Boolean(user) && stem.uploader?.id === user?.id;
           const title = stemTitle(stem);
+          const expanded = expandedId === stem.id;
           return (
             <li
               key={stem.id}
-              className={`stems-lane${audible ? '' : ' stems-lane--silent'}${recorded ? ' stems-lane--recorded' : ''}`}
+              className={`stems-lane${audible ? '' : ' stems-lane--silent'}${recorded ? ' stems-lane--recorded' : ''}${expanded ? ' stems-lane--open' : ''}`}
               style={{ '--stem-color': laneColor(stem) } as CSSProperties}
             >
-              <div className="stems-lane-head">
-                <span className="stems-lane-dot" aria-hidden="true" />
-                <span className="stems-lane-name" title={recorded ? `${title}, recorded by ${stem.uploader?.displayName || 'a member'}` : stem.name}>
-                  {stem.visibility === 'private' && <Lock size={11} aria-label="Only you hear this part" />} {title}
-                  {recorded && stem.label && stem.uploader?.displayName && (
-                    <span className="stems-lane-by"> · {stem.uploader.displayName}</span>
-                  )}
-                </span>
+              <div className="stems-lane-main">
                 <button
                   type="button"
-                  className={`stems-toggle${lane.muted ? ' stems-toggle--mute' : ''}`}
-                  onClick={() => updateLane(stem.id, { muted: !lane.muted })}
-                  aria-pressed={lane.muted}
-                  aria-label={`Mute ${title}`}
+                  className="stems-lane-name"
+                  onClick={() => setExpandedId((id) => (id === stem.id ? null : stem.id))}
+                  aria-expanded={expanded}
+                  aria-label={`${title} settings`}
+                  title={recorded ? `${title}, recorded by ${stem.uploader?.displayName || 'a member'}` : stem.name}
                 >
-                  M
+                  <span className="stems-lane-dot" aria-hidden="true" />
+                  {stem.visibility === 'private' && <Lock size={11} aria-label="Only you hear this part" />}
+                  <span className="stems-lane-title">{title}</span>
+                  {lane.volume !== 1 && <span className="stems-lane-badge">{Math.round(lane.volume * 100)}%</span>}
                 </button>
-                <button
-                  type="button"
-                  className={`stems-toggle${lane.solo ? ' stems-toggle--solo' : ''}`}
-                  onClick={() => updateLane(stem.id, { solo: !lane.solo })}
-                  aria-pressed={lane.solo}
-                  aria-label={`Solo ${title}`}
-                >
-                  S
-                </button>
-                <input
-                  type="range"
-                  className="stems-volume"
-                  min={0}
-                  max={1.5}
-                  step={0.01}
-                  value={lane.volume}
-                  onChange={(e) => updateLane(stem.id, { volume: Number(e.target.value) })}
-                  aria-label={`${title} volume`}
-                />
-                {mine && (
-                  <button
-                    type="button"
-                    className={`stems-toggle stems-toggle--quiet${editingId === stem.id ? ' stems-toggle--solo' : ''}`}
-                    onClick={() => setEditingId((id) => (id === stem.id ? null : stem.id))}
-                    aria-expanded={editingId === stem.id}
-                    aria-label={`Edit ${title}`}
-                  >
-                    <Pencil size={14} />
-                  </button>
-                )}
-                {canEdit && (
-                  <button
-                    type="button"
-                    className="stems-toggle stems-toggle--quiet"
-                    onClick={() => void handleDeleteStem(stem)}
-                    aria-label={recorded ? `Remove ${title}` : `Remove ${title} stem`}
-                    disabled={busy}
-                  >
-                    <Trash2 size={14} />
-                  </button>
+                <LaneToggles title={title} lane={lane} onChange={(patch) => updateLane(stem.id, patch)} />
+                {failed ? (
+                  <p className="stems-error stems-lane-error">
+                    {recorded ? "Couldn't load this part." : `Couldn't load (${stem.mimeType}). Import it again as MP3 or WAV.`}
+                  </p>
+                ) : (
+                  <div className="stems-waveform" aria-hidden="true" {...waveHandlers}>
+                    <div className="stems-waveform-part" style={recorded ? partStyle(stemStartSeconds(stem), stem.durationMs / 1000, duration) : undefined}>
+                      {stem.waveformBars?.length ? <WaveformPath bars={stem.waveformBars} /> : <div className="stems-waveform-empty" />}
+                    </div>
+                    {loopRegion}
+                    <div className="stems-playhead" />
+                  </div>
                 )}
               </div>
-              {mine && editingId === stem.id && (
-                <RecordedStemEditor
-                  stem={stem}
-                  onUpdate={(patch) => void updateStem(stem, patch)}
-                  onNudgePreview={(ms) => playerRef.current?.setStemStart(stem.id, stemStartSeconds({ ...stem, nudgeMs: ms }))}
-                />
-              )}
-              {failed ? (
-                <p className="stems-error">
-                  {recorded ? "Couldn't load this part." : `Couldn't load this stem (${stem.mimeType}). Try importing it again as MP3 or WAV.`}
-                </p>
-              ) : (
-                <div className="stems-waveform" aria-hidden="true" {...waveHandlers}>
-                  <div className="stems-waveform-part" style={recorded ? partStyle(stemStartSeconds(stem), stem.durationMs / 1000, duration) : undefined}>
-                    {stem.waveformBars?.length ? <WaveformPath bars={stem.waveformBars} /> : <div className="stems-waveform-empty" />}
+              {expanded && (
+                <div className="stems-lane-more">
+                  {recorded && stem.uploader?.displayName && (
+                    <p className="stems-hint">Recorded by {stem.uploader.displayName}{stem.visibility === 'private' ? ', only you hear it' : ''}</p>
+                  )}
+                  <div className="stems-lane-more-row">
+                    <VolumeSlider title={title} volume={lane.volume} onChange={(volume) => updateLane(stem.id, { volume })} />
+                    {canEdit && (
+                      <button
+                        type="button"
+                        className="stems-toggle stems-toggle--quiet"
+                        onClick={() => void handleDeleteStem(stem)}
+                        aria-label={recorded ? `Remove ${title}` : `Remove ${title} stem`}
+                        disabled={busy}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    )}
                   </div>
-                  {loopRegion}
-                  <div className="stems-playhead" />
+                  {mine && (
+                    <RecordedStemEditor
+                      stem={stem}
+                      onUpdate={(patch) => void updateStem(stem, patch)}
+                      onNudgePreview={(ms) => playerRef.current?.setStemStart(stem.id, stemStartSeconds({ ...stem, nudgeMs: ms }))}
+                    />
+                  )}
                 </div>
               )}
             </li>
@@ -852,48 +911,26 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, chartT
           const start = take.startSample / take.sampleRate + take.nudgeMs / 1000;
           return (
             <li
-              className={`stems-lane stems-lane--recorded stems-lane--take${audible ? '' : ' stems-lane--silent'}`}
+              className={`stems-lane stems-lane--recorded stems-lane--take stems-lane--open${audible ? '' : ' stems-lane--silent'}`}
               style={{ '--stem-color': '#c0392b' } as CSSProperties}
             >
-              <div className="stems-lane-head">
-                <span className="stems-lane-dot" aria-hidden="true" />
-                <span className="stems-lane-name">New take (not saved)</span>
-                <button
-                  type="button"
-                  className={`stems-toggle${takeLane.muted ? ' stems-toggle--mute' : ''}`}
-                  onClick={() => setTakeLane((l) => ({ ...l, muted: !l.muted }))}
-                  aria-pressed={takeLane.muted}
-                  aria-label="Mute the new take"
-                >
-                  M
-                </button>
-                <button
-                  type="button"
-                  className={`stems-toggle${takeLane.solo ? ' stems-toggle--solo' : ''}`}
-                  onClick={() => setTakeLane((l) => ({ ...l, solo: !l.solo }))}
-                  aria-pressed={takeLane.solo}
-                  aria-label="Solo the new take"
-                >
-                  S
-                </button>
-                <input
-                  type="range"
-                  className="stems-volume"
-                  min={0}
-                  max={1.5}
-                  step={0.01}
-                  value={takeLane.volume}
-                  onChange={(e) => setTakeLane((l) => ({ ...l, volume: Number(e.target.value) }))}
-                  aria-label="New take volume"
-                />
-              </div>
-              <NudgeSlider value={take.nudgeMs} onChange={recording.setNudge} />
-              <div className="stems-waveform" aria-hidden="true" {...waveHandlers}>
-                <div className="stems-waveform-part" style={partStyle(start, take.pcm.length / take.sampleRate, duration)}>
-                  <WaveformPath bars={take.bars} />
+              <div className="stems-lane-main">
+                <span className="stems-lane-name">
+                  <span className="stems-lane-dot" aria-hidden="true" />
+                  <span className="stems-lane-title">New take</span>
+                </span>
+                <LaneToggles title="the new take" lane={takeLane} onChange={(patch) => setTakeLane((l) => ({ ...l, ...patch }))} />
+                <div className="stems-waveform" aria-hidden="true" {...waveHandlers}>
+                  <div className="stems-waveform-part" style={partStyle(start, take.pcm.length / take.sampleRate, duration)}>
+                    <WaveformPath bars={take.bars} />
+                  </div>
+                  {loopRegion}
+                  <div className="stems-playhead" />
                 </div>
-                {loopRegion}
-                <div className="stems-playhead" />
+              </div>
+              <div className="stems-lane-more">
+                <VolumeSlider title="New take" volume={takeLane.volume} onChange={(volume) => setTakeLane((l) => ({ ...l, volume }))} />
+                <NudgeSlider value={take.nudgeMs} onChange={recording.setNudge} />
               </div>
             </li>
           );
