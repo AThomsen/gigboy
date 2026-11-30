@@ -148,6 +148,9 @@ export class StemPlayer {
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
   private speedPercent = 100;
+  private masterVolume = 1;
+  /** Whether the current AudioContext has been running (so a stop since is an interruption). */
+  private contextRan = false;
   private transpose = 0;
   private shifter: Promise<StretchNode | null> | null = null;
   /** The pitch shifter, while it's in the signal path. */
@@ -201,16 +204,28 @@ export class StemPlayer {
 
     const ctx = createAudioContext(rate);
     this.ctx = ctx;
+    await this.attach(ctx, 0);
+    return { failed };
+  }
+
+  /**
+   * Adds the mixer to `ctx` and gives it the current state: the stems and their gains, speed,
+   * loop, volume and playhead, and plays if the player is playing. Decoded audio is sent by the
+   * refill that follows.
+   */
+  private async attach(ctx: AudioContext, position: number): Promise<void> {
     const { default: workletUrl } = await import('./stems/stemMixer.worklet.ts?worker&url');
     await ctx.audioWorklet.addModule(workletUrl);
-    if (this.disposed) return { failed };
+    if (this.disposed || this.ctx !== ctx) return;
     const node = new AudioWorkletNode(ctx, 'stem-mixer', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
     node.connect(ctx.destination);
     node.port.onmessage = (event: MessageEvent<MixerReport>) => this.onReport(event.data);
     this.node = node;
 
+    this.contextRan = ctx.state === 'running';
     let lastState = ctx.state;
     ctx.onstatechange = () => {
+      if (ctx.state === 'running') this.contextRan = true;
       // iOS interrupts audio for calls, Siri, other apps: show it as paused.
       if (lastState === 'running' && ctx.state !== 'running' && this.playing) this.pause();
       lastState = ctx.state;
@@ -220,14 +235,54 @@ export class StemPlayer {
     this.send({
       type: 'config',
       chunkSize: this.chunkSize,
-      stemRate: rate,
+      stemRate: this.stemRate,
       totalSamples: this.totalSamples,
       stems: [...this.lanes].map(([id, lane]) => ({ id, channels: lane.info.channels, totalSamples: lane.info.totalSamples, gain: gains[id] ?? 1 })),
     });
     this.send({ type: 'speed', percent: this.speedPercent });
+    if (this.masterVolume !== 1) this.send({ type: 'master', value: this.masterVolume });
+    if (this.loop) this.send({ type: 'loop', loop: this.loop });
+    if (position > 0) this.send({ type: 'seek', position });
+    if (this.playing) this.send({ type: 'play' });
     void this.applyPitch();
     this.refill();
-    return { failed };
+  }
+
+  /**
+   * Swaps a stuck AudioContext for a new one (called from the play tap, so iOS lets the new one
+   * start). After another app has used the audio (Spotify, a call), iOS can leave the context
+   * suspended or "interrupted" for good: resume() does nothing, the mixer never runs, and play
+   * sits at its position without a sound. The decoder and the stem files are kept; the decoded
+   * audio, which lived in the old mixer, is decoded again.
+   */
+  private replaceContext(): void {
+    const old = this.ctx;
+    if (!old) return;
+    console.warn(`[StemPlayer] The AudioContext is ${old.state} and didn't come back; replacing it.`);
+    const position = this.positionSamples;
+    old.onstatechange = null;
+    if (this.node) {
+      this.node.port.onmessage = null;
+      this.node.port.close();
+      this.node.disconnect();
+      this.node = null;
+    }
+    this.shifting?.disconnect();
+    this.shifting = null;
+    this.shifter = null;
+    this.shiftLatency = 0;
+    for (const lane of this.lanes.values()) lane.resident.clear();
+    this.contextRan = false;
+
+    const ctx = createAudioContext(this.stemRate);
+    this.ctx = ctx;
+    if (ctx.state !== 'running') void ctx.resume().catch(() => {});
+    if (old.state !== 'closed') void old.close().catch(() => {});
+    this.setLocalPosition(position);
+    this.attach(ctx, position).catch((err: unknown) => {
+      console.error('[StemPlayer] Failed to set up a new AudioContext:', err);
+      if (this.ctx === ctx) this.pause();
+    });
   }
 
   get isPlaying(): boolean {
@@ -312,16 +367,22 @@ export class StemPlayer {
     const ctx = this.ctx;
     if (!ctx || !this.node || this.playing || this.lanes.size === 0) return;
     setAudioSessionType('playback');
-    if (ctx.state !== 'running') void ctx.resume().catch(() => {});
     // At the end, the mixer rewinds to the start on 'play'. Ask for the start here rather than
     // after its next report: that report never comes while the context is suspended (iOS
     // suspends it in the background), and the song's start was dropped when it ended.
     const restart = !this.loop && this.positionSamples >= this.totalSamples;
     if (restart) this.setLocalPosition(0);
     this.playing = true;
-    this.send({ type: 'play' });
     this.callbacks.onPlayingChange?.(true);
-    if (restart) this.refill();
+    if (this.contextRan && ctx.state !== 'running') {
+      // It ran before and has stopped since: suspended in the background or interrupted by
+      // another app. A new context starts reliably; resuming this one doesn't on iOS.
+      this.replaceContext();
+    } else {
+      if (ctx.state !== 'running') void ctx.resume().catch(() => {});
+      this.send({ type: 'play' });
+      if (restart) this.refill();
+    }
     this.tick();
   }
 
@@ -357,7 +418,8 @@ export class StemPlayer {
   }
 
   setMasterVolume(volume: number): void {
-    this.send({ type: 'master', value: Math.max(0, volume) });
+    this.masterVolume = Math.max(0, volume);
+    this.send({ type: 'master', value: this.masterVolume });
   }
 
   /** Stops playback, closes the AudioContext and the decoder, and drops all decoded audio. */
@@ -474,7 +536,8 @@ export class StemPlayer {
             lane.failures = 0;
             if (this.disposed || this.lanes.get(id) !== lane) return;
             // The playhead may have moved on while this chunk was decoding.
-            if (this.neededChunks(lane).includes(k)) {
+            // No mixer while a stuck context is being replaced: the chunk is decoded again for the new one.
+            if (this.node && this.neededChunks(lane).includes(k)) {
               lane.resident.add(k);
               this.send({ type: 'chunk', stemId: id, index: k, channels }, channels.map((c) => c.buffer));
             }
