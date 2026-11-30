@@ -41,6 +41,12 @@ function InputMeter({ playerRef }: { playerRef: MutableRefObject<StemPlayer | nu
 
 export default function StemRecordPanel({ recording, playerRef, speed }: Props) {
   const { phase, take } = recording;
+  const panelRef = useRef<HTMLElement>(null);
+  const opened = phase !== 'off' && phase !== 'arming';
+  // Bring the panel (and the take lane just above it) into view when it opens and after a take.
+  useEffect(() => {
+    if (opened) panelRef.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+  }, [opened, take]);
   if (phase === 'off') return null;
   if (phase === 'arming') return <p className="stems-hint" role="status">Opening the microphone…</p>;
 
@@ -53,7 +59,7 @@ export default function StemRecordPanel({ recording, playerRef, speed }: Props) 
   };
 
   return (
-    <section className="stems-rec" aria-label="Record your part">
+    <section className="stems-rec" aria-label="Record your part" ref={panelRef}>
       <div className="stems-rec-row">
         {isRecording ? (
           <button type="button" className="stems-btn stems-rec-btn stems-rec-btn--on" onClick={() => void recording.stop()}>
@@ -84,14 +90,15 @@ export default function StemRecordPanel({ recording, playerRef, speed }: Props) 
           )}
           <div className="stems-rec-row" role="group" aria-label="Sync correction">
             <span className="stems-hint stems-rec-latency">
-              Sync correction {recording.latencyMs ?? '–'} ms
-              {recording.calibrationMs !== 0 && ` (${recording.calibrationMs > 0 ? '+' : ''}${recording.calibrationMs} ms on this device)`}
+              {recording.calibrationMs === null
+                ? `Sync ${recording.latencyMs ?? '–'} ms, estimated: tap Measure once for exact sync`
+                : `Sync ${recording.latencyMs ?? '–'} ms, measured for this microphone`}
             </span>
             <div className="stems-stepper">
-              <button type="button" className="stems-btn" onClick={() => recording.setCalibrationMs(recording.calibrationMs - 5)} aria-label="Correct 5 ms less">
+              <button type="button" className="stems-btn" onClick={() => recording.setCalibrationMs((recording.calibrationMs ?? 0) - 5)} aria-label="Correct 5 ms less">
                 <Minus size={14} />
               </button>
-              <button type="button" className="stems-btn" onClick={() => recording.setCalibrationMs(recording.calibrationMs + 5)} aria-label="Correct 5 ms more">
+              <button type="button" className="stems-btn" onClick={() => recording.setCalibrationMs((recording.calibrationMs ?? 0) + 5)} aria-label="Correct 5 ms more">
                 <Plus size={14} />
               </button>
             </div>
@@ -110,6 +117,13 @@ export default function StemRecordPanel({ recording, playerRef, speed }: Props) 
 
       {take && phase !== 'processing' && (
         <>
+          <p className="stems-hint" role="status">
+            {take.sync.source === 'measured'
+              ? `Synced from this take: the microphone heard the playback ${take.sync.ms} ms late.`
+              : take.sync.source === 'calibrated'
+                ? `Synced with this microphone's measured delay (${take.sync.ms} ms).`
+                : `Sync is estimated (${take.sync.ms} ms). If it's off, use the Sync slider, or Measure before the next take.`}
+          </p>
           <label className="stems-rec-field">
             <span className="stems-hint">Name</span>
             <input

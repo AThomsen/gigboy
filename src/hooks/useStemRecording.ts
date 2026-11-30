@@ -7,7 +7,7 @@ import { markReloadUnsafe } from '../lib/reloadGuard';
 import { readStoredString, writeStoredString } from '../lib/safeStorage';
 import { setAudioSessionType } from '../lib/webAudio';
 import { encodeOpusInWorker } from '../lib/stems/opusEncodeClient';
-import { assembleTake, clampTakeStart, dbToGain, estimateLatencySeconds, normalizationGainDb } from '../lib/stems/recordTake';
+import { assembleTake, clampTakeStart, dbToGain, estimateLatencySeconds, measureRoundTrip, normalizationGainDb, reportedRoundTrip } from '../lib/stems/recordTake';
 import { computeWaveformPeaks } from '../utils/waveform';
 import { STEM_WAVEFORM_BARS } from './useSongStems';
 
@@ -18,10 +18,29 @@ export const NUDGE_RANGE_MS = 150;
 
 const CALIBRATION_KEY = 'gigboy-record-latency-ms';
 
-/** The user's latency correction for this device (ms), on top of what the browser reports. */
-function readCalibrationMs(): number {
-  const value = Number(readStoredString(CALIBRATION_KEY));
-  return Number.isFinite(value) ? Math.max(-500, Math.min(500, value)) : 0;
+/**
+ * Corrections are kept per microphone: the same phone has a very different round trip with
+ * AirPods (whose microphone is then in use) than with its own microphone and wired headphones.
+ */
+function calibrationKey(micLabel: string): string {
+  return micLabel ? `${CALIBRATION_KEY}:${micLabel}` : CALIBRATION_KEY;
+}
+
+/** The correction (ms) on top of what the browser reports, or null when never measured or set. */
+function readCalibrationMs(micLabel: string): number | null {
+  const raw = readStoredString(calibrationKey(micLabel));
+  if (raw === null || raw === '') return null;
+  const value = Number(raw);
+  return Number.isFinite(value) ? Math.max(-500, Math.min(800, value)) : null;
+}
+
+/** How a take was put in sync. */
+export interface TakeSync {
+  /** `measured`: from playback the microphone picked up in this take; `calibrated`: from this
+   *  device's correction; `estimated`: only what the browser reports. */
+  source: 'measured' | 'calibrated' | 'estimated';
+  /** Total delay taken off, in ms. */
+  ms: number;
 }
 
 export interface RecordedTake {
@@ -33,6 +52,7 @@ export interface RecordedTake {
   transpose: number;
   speed: number;
   nudgeMs: number;
+  sync: TakeSync;
 }
 
 export type RecordingPhase = 'off' | 'arming' | 'armed' | 'recording' | 'processing' | 'review' | 'saving';
@@ -51,17 +71,20 @@ export function useStemRecording({ playerRef, transpose, speed, defaultLabel, sa
   const [take, setTake] = useState<RecordedTake | null>(null);
   const [label, setLabel] = useState('');
   const [visibility, setVisibility] = useState<StemVisibility>('band');
-  const [calibrationMs, setCalibrationMsState] = useState(readCalibrationMs);
+  /** Label of the microphone in use (calibration is stored per microphone). */
+  const [micLabel, setMicLabel] = useState('');
+  /** Correction for this microphone, or null when it has never been measured or set. */
+  const [calibrationMs, setCalibrationMsState] = useState<number | null>(null);
   const [measuring, setMeasuring] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const unavailable = getMicrophoneUnavailableReason();
 
   const setCalibrationMs = useCallback((ms: number) => {
-    const value = Math.round(Math.max(-500, Math.min(500, ms)));
+    const value = Math.round(Math.max(-500, Math.min(800, ms)));
     setCalibrationMsState(value);
-    writeStoredString(CALIBRATION_KEY, String(value));
-  }, []);
+    writeStoredString(calibrationKey(micLabel), String(value));
+  }, [micLabel]);
 
   const stopStream = useCallback(() => {
     streamRef.current?.getTracks().forEach((track) => track.stop());
@@ -106,6 +129,9 @@ export function useStemRecording({ playerRef, transpose, speed, defaultLabel, sa
         return;
       }
       streamRef.current = stream;
+      const labelOfMic = stream.getAudioTracks()[0]?.label ?? '';
+      setMicLabel(labelOfMic);
+      setCalibrationMsState(readCalibrationMs(labelOfMic));
       player.armRecording(stream);
       setLabel((current) => current || defaultLabel);
       setPhase('armed');
@@ -139,7 +165,21 @@ export function useStemRecording({ playerRef, transpose, speed, defaultLabel, sa
     setPhase('processing');
     try {
       const input = await player.stopRecording();
-      const latency = estimateLatencySeconds({ ...input?.latency, calibration: calibrationMs / 1000 });
+      let sync: TakeSync = { source: 'estimated', ms: 0 };
+      let latency = 0;
+      if (input) {
+        // Best: the playback the microphone picked up in this very take (speaker or leaky
+        // headphones). It also calibrates this microphone for takes where nothing leaks through.
+        const roundTrip = measureRoundTrip(input.batches, input.reference, input.inputRate);
+        if (roundTrip) {
+          latency = roundTrip.seconds + (input.latency.shifterLatency ?? 0);
+          sync = { source: 'measured', ms: Math.round(latency * 1000) };
+          setCalibrationMs((roundTrip.seconds - reportedRoundTrip(input.latency)) * 1000);
+        } else {
+          latency = estimateLatencySeconds({ ...input.latency, calibration: (calibrationMs ?? 0) / 1000 });
+          sync = { source: calibrationMs === null ? 'estimated' : 'calibrated', ms: Math.round(latency * 1000) };
+        }
+      }
       const assembled = input ? assembleTake(input.batches, { inputRate: input.inputRate, stemRate: input.stemRate, latencySeconds: latency }) : null;
       if (!input || !assembled || assembled.pcm.length < input.inputRate * 0.2) {
         setError('Nothing was recorded. Is the microphone working?');
@@ -153,7 +193,7 @@ export function useStemRecording({ playerRef, transpose, speed, defaultLabel, sa
       const gainDb = normalizationGainDb(pcm);
       const gain = dbToGain(gainDb);
       const bars = computeWaveformPeaks(pcm.map((v) => v * gain), STEM_WAVEFORM_BARS, { normalize: false }).map((v) => Math.round(v * 1000) / 1000);
-      const recorded: RecordedTake = { pcm, sampleRate: input.stemRate, startSample, gainDb, bars, transpose, speed, nudgeMs: 0 };
+      const recorded: RecordedTake = { pcm, sampleRate: input.stemRate, startSample, gainDb, bars, transpose, speed, nudgeMs: 0, sync };
       player.addLocalStem(TAKE_STEM_ID, { channels: [pcm], startSeconds: startSample / input.stemRate, recordTranspose: transpose, gainDb });
       player.seek(startSample / input.stemRate);
       setTake(recorded);
@@ -163,7 +203,7 @@ export function useStemRecording({ playerRef, transpose, speed, defaultLabel, sa
       setError("Couldn't process the recording.");
       setPhase('armed');
     }
-  }, [playerRef, calibrationMs, transpose, speed]);
+  }, [playerRef, calibrationMs, setCalibrationMs, transpose, speed]);
 
   const setNudge = useCallback((nudgeMs: number) => {
     setTake((current) => {
@@ -211,7 +251,7 @@ export function useStemRecording({ playerRef, transpose, speed, defaultLabel, sa
     }
   }, [take, label, defaultLabel, visibility, saveRecordedStem, playerRef, stopStream]);
 
-  /** Measures the latency with clicks over the speaker; saves the correction for this device. */
+  /** Measures the round trip with sweeps over the speaker; saves the correction for this microphone. */
   const measureLatency = useCallback(async () => {
     const player = playerRef.current;
     if (!player?.armed) return;
@@ -220,11 +260,10 @@ export function useStemRecording({ playerRef, transpose, speed, defaultLabel, sa
     try {
       const measured = await player.measureLatency();
       if (measured === null) {
-        setError("Couldn't hear the clicks. Unplug headphones, turn the volume up and try again.");
+        setError("Couldn't hear the test sounds clearly. Unplug headphones, turn the volume up and try again somewhere quiet.");
         return;
       }
-      const reported = estimateLatencySeconds(player.latencyParts());
-      setCalibrationMs((measured - reported) * 1000);
+      setCalibrationMs((measured.seconds - reportedRoundTrip(player.latencyParts())) * 1000);
     } catch (err) {
       console.error('[StemRecording] Latency measurement failed:', err);
       setError("Couldn't measure the latency.");
@@ -237,7 +276,7 @@ export function useStemRecording({ playerRef, transpose, speed, defaultLabel, sa
   const latencyMs = (() => {
     const player = playerRef.current;
     if (!player?.armed) return null;
-    return Math.round(estimateLatencySeconds({ ...player.latencyParts(), calibration: calibrationMs / 1000 }) * 1000);
+    return Math.round(estimateLatencySeconds({ ...player.latencyParts(), calibration: (calibrationMs ?? 0) / 1000 }) * 1000);
   })();
 
   return {

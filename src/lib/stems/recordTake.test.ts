@@ -3,9 +3,11 @@ import { describe, expect, it } from 'vitest';
 import {
   assembleTake,
   clampTakeStart,
+  alignOnClock,
   estimateLatencySeconds,
-  measureLatencyFromClicks,
+  measureRoundTrip,
   normalizationGainDb,
+  reportedRoundTrip,
   type InputBatch,
 } from './recordTake';
 
@@ -91,19 +93,42 @@ describe('normalizationGainDb', () => {
 });
 
 describe('latency', () => {
-  it('adds up what the browser reports and the calibration', () => {
-    expect(estimateLatencySeconds({ outputLatency: 0.02, baseLatency: 0.01, inputLatency: 0.005, shifterLatency: 0.1, calibration: 0.003 })).toBeCloseTo(0.128);
-    expect(estimateLatencySeconds({ outputLatency: 0, baseLatency: 0.01 })).toBeCloseTo(0.01);
-    expect(estimateLatencySeconds({ calibration: -1 })).toBe(0);
+  it('adds base and output latency (consecutive stages), input latency, the shifters and the correction', () => {
+    expect(reportedRoundTrip({ baseLatency: 0.01, outputLatency: 0.02, inputLatency: 0.005 })).toBeCloseTo(0.035);
+    expect(estimateLatencySeconds({ baseLatency: 0.01, outputLatency: 0.02, shifterLatency: 0.1, calibration: 0.003 })).toBeCloseTo(0.133);
+    // iOS before 18.4 reports no outputLatency: only the correction makes up for it.
+    expect(estimateLatencySeconds({ baseLatency: 0.005, calibration: 0.04 })).toBeCloseTo(0.045);
+    // A negative correction can't take the round trip below zero, but the shifters still count.
+    expect(estimateLatencySeconds({ calibration: -1, shifterLatency: 0.1 })).toBeCloseTo(0.1);
   });
 
-  it('measures the delay of recorded clicks', () => {
-    const pcm = new Float32Array(44100 * 2);
-    const clicks = [10000, 30000, 50000, 70000];
-    const delay = 1234; // samples
-    for (const c of clicks) for (let i = 0; i < 20; i++) pcm[c + delay + i - 1000] = 0.8;
-    const take = { pcm, inputRate: 44100, startPosition: 1000, speed: 100 };
-    expect(measureLatencyFromClicks(take, clicks, 44100)).toBeCloseTo(delay / 44100, 4);
-    expect(measureLatencyFromClicks({ ...take, pcm: new Float32Array(1000) }, clicks, 44100)).toBeNull();
+  it('lines input and reference up on the audio clock', () => {
+    const aligned = alignOnClock(
+      [{ position: 0, speed: 100, frame: 1100, frames: Float32Array.of(1, 2, 3) }, { position: 0, speed: 100, frame: 1200, frames: Float32Array.of(9) }],
+      [{ frame: 1000, frames: new Float32Array(150).fill(0.5) }, { frame: 1150, frames: new Float32Array(100).fill(0.25) }],
+    )!;
+    expect(aligned.input.length).toBe(101); // frames 1100–1200
+    expect(Array.from(aligned.input.subarray(0, 4))).toEqual([1, 2, 3, 0]);
+    expect(aligned.input[100]).toBe(9);
+    expect(aligned.reference[0]).toBe(0.5);
+    expect(aligned.reference[60]).toBe(0.25);
+  });
+
+  it('measures the round trip from playback the microphone picked up', () => {
+    const rate = 48000;
+    let seed = 1;
+    const ref = Float32Array.from({ length: rate * 6 }, () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 0x80000000 - 1) * 0.3);
+    const delay = 2400; // 50 ms
+    const mic = new Float32Array(ref.length);
+    for (let i = delay; i < ref.length; i++) mic[i] = 0.2 * ref[i - delay];
+    const batches = (data: Float32Array) => {
+      const out = [];
+      for (let f = 0; f < data.length; f += 2048) out.push({ frame: 500 + f, frames: data.slice(f, f + 2048) });
+      return out;
+    };
+    const input = batches(mic).map((b) => ({ ...b, position: 0, speed: 100 }));
+    const measured = measureRoundTrip(input, batches(ref), rate)!;
+    expect(measured.seconds).toBeCloseTo(0.05, 3);
+    expect(measureRoundTrip(input.map((b) => ({ ...b, frames: new Float32Array(b.frames.length) })), batches(ref), rate)).toBeNull();
   });
 });
