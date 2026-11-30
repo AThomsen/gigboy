@@ -282,6 +282,65 @@ describe('StemPlayer coordinator', () => {
     player.dispose();
   });
 
+  it('replaces on the first play tap an AudioContext that stopped while paused but claims to be running', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const contexts: Array<{ state: string; currentTime: number; onstatechange: (() => void) | null }> = [];
+    vi.stubGlobal('AudioContext', function FakeAudioContext() {
+      const ctx = { ...fake.ctx, state: 'running', currentTime: 0, onstatechange: null, close: vi.fn(async () => {}), resume: vi.fn(async () => {}) };
+      contexts.push(ctx);
+      return ctx;
+    });
+    let now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    fake.infos = { a: { sampleRate: 44100, channels: 2, totalSamples: chunk * 10, format: 'mp3' } };
+    const player = new StemPlayer();
+    await player.load([{ id: 'a', url: '/a' }]);
+    player.play();
+    player.pause();
+    // Paused, the context keeps running for a while…
+    for (let i = 0; i < 8; i++) {
+      now += 250;
+      contexts[0].currentTime += 0.25;
+      vi.advanceTimersByTime(250);
+    }
+    // …then Spotify takes the audio: the clock stops, the state stays 'running'.
+    for (let i = 0; i < 8; i++) {
+      now += 250;
+      vi.advanceTimersByTime(250);
+    }
+    player.play();
+    expect(contexts).toHaveLength(2);
+    expect(player.isPlaying).toBe(true);
+    player.dispose();
+    vi.useRealTimers();
+  });
+
+  it('keeps a paused AudioContext whose clock is still moving', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    const contexts: Array<{ state: string; currentTime: number }> = [];
+    vi.stubGlobal('AudioContext', function FakeAudioContext() {
+      const ctx = { ...fake.ctx, state: 'running', currentTime: 0, onstatechange: null };
+      contexts.push(ctx);
+      return ctx;
+    });
+    let now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    fake.infos = { a: { sampleRate: 44100, channels: 2, totalSamples: chunk * 10, format: 'mp3' } };
+    const player = new StemPlayer();
+    await player.load([{ id: 'a', url: '/a' }]);
+    player.play();
+    player.pause();
+    for (let i = 0; i < 20; i++) {
+      now += 250;
+      contexts[0].currentTime += 0.25;
+      vi.advanceTimersByTime(250);
+    }
+    player.play();
+    expect(contexts).toHaveLength(1);
+    player.dispose();
+    vi.useRealTimers();
+  });
+
   it('keeps the loop start decoded while an A–B loop is on', async () => {
     fake.infos = { a: { sampleRate: 44100, channels: 2, totalSamples: chunk * 10, format: 'mp3' } };
     const player = new StemPlayer();

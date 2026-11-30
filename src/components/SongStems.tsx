@@ -514,7 +514,7 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, chartT
       )}
 
       <pre style={{ fontSize: 10, lineHeight: 1.3, whiteSpace: 'pre-wrap', opacity: 0.8, margin: '4px 0', userSelect: 'text' }}>
-        {['diag-2', ...debugLines].join('\n')}
+        {['diag-3', ...debugLines].join('\n')}
       </pre>
 
       <div className="stems-tempo-controls">

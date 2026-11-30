@@ -51,6 +51,10 @@ const BUFFERING_GRACE_MS = 250;
 const KEEP_BEHIND_SECONDS = 0.5;
 /** A playing AudioContext whose clock stands still this long (ms) is treated as stopped. */
 const STALL_MS = 1500;
+/** At a play tap, a clock that hasn't moved for this long (ms) means the context has stopped. */
+const PLAY_STALL_MS = 500;
+/** How often (ms) the clock is sampled while paused and on screen. */
+const IDLE_SAMPLE_MS = 250;
 /** Decode failures in a row after which a stem is dropped, so the others keep playing. */
 const MAX_DECODE_FAILURES = 3;
 
@@ -237,6 +241,7 @@ export class StemPlayer {
     this.node = node;
 
     this.contextRan = ctx.state === 'running';
+    this.startIdleSampling();
     let lastState = ctx.state;
     this.debug(`attach ${ctxId(ctx)} state=${ctx.state}`);
     ctx.onstatechange = () => {
@@ -401,7 +406,7 @@ export class StemPlayer {
     if (restart) this.setLocalPosition(0);
     this.playing = true;
     this.callbacks.onPlayingChange?.(true);
-    if (this.contextRan && (ctx.state !== 'running' || this.isStalled(ctx))) {
+    if (this.contextRan && (ctx.state !== 'running' || this.isStalled(ctx, PLAY_STALL_MS))) {
       // It ran before and has stopped since: suspended in the background, interrupted by another
       // app, or stopped by iOS while the screen was locked (still claiming to be running, with a
       // frozen clock). A new context starts reliably; resuming this one doesn't on iOS.
@@ -453,6 +458,8 @@ export class StemPlayer {
   /** Stops playback, closes the AudioContext and the decoder, and drops all decoded audio. */
   dispose(): void {
     this.disposed = true;
+    if (this.idleSampler !== null) clearInterval(this.idleSampler);
+    this.idleSampler = null;
     this.playing = false;
     this.stopTicking();
     if (this.bufferingTimer) clearTimeout(this.bufferingTimer);
@@ -474,6 +481,7 @@ export class StemPlayer {
   private reportsSincePlay = 0;
   /** When the current context's clock last moved, while playing. */
   private clock: { ctx: AudioContext; time: number; since: number } | null = null;
+  private idleSampler: ReturnType<typeof setInterval> | null = null;
   /** A context whose clock stopped while playing; the next play replaces it. */
   private stalled: AudioContext | null = null;
 
@@ -621,10 +629,32 @@ export class StemPlayer {
    * Whether `ctx`'s clock has stood still for STALL_MS. iOS can stop a context's rendering (with
    * the screen locked, after another app used the audio) while it keeps reporting 'running'.
    */
-  private isStalled(ctx: AudioContext): boolean {
+  private isStalled(ctx: AudioContext, ms: number): boolean {
     if (this.stalled === ctx) return true;
+    this.sampleClock();
     const clock = this.clock;
-    return Boolean(clock && clock.ctx === ctx && ctx.currentTime === clock.time && performance.now() - clock.since > STALL_MS);
+    return Boolean(clock && clock.ctx === ctx && ctx.currentTime === clock.time && performance.now() - clock.since > ms);
+  }
+
+  /** Notes when the current context's clock last moved. */
+  private sampleClock(): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const clock = this.clock;
+    if (!clock || clock.ctx !== ctx || ctx.currentTime !== clock.time) {
+      this.clock = { ctx, time: ctx.currentTime, since: performance.now() };
+    }
+  }
+
+  /**
+   * While paused and on screen, keeps the clock sample fresh, so a play tap can tell a context
+   * that stopped while paused (another app took the audio) from one that is still running.
+   */
+  private startIdleSampling(): void {
+    if (this.idleSampler !== null || typeof setInterval !== 'function') return;
+    this.idleSampler = setInterval(() => {
+      if (!this.playing && (typeof document === 'undefined' || document.visibilityState === 'visible')) this.sampleClock();
+    }, IDLE_SAMPLE_MS);
   }
 
   /** While playing: notes when the clock last moved, and pauses once it has stood still too long. */
@@ -633,7 +663,7 @@ export class StemPlayer {
     if (!ctx || !this.node) return;
     const clock = this.clock;
     if (!clock || clock.ctx !== ctx || ctx.currentTime !== clock.time) {
-      this.clock = { ctx, time: ctx.currentTime, since: performance.now() };
+      this.sampleClock();
       return;
     }
     if (performance.now() - clock.since > STALL_MS) {
