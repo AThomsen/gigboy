@@ -133,7 +133,10 @@ describe('StemPlayer coordinator', () => {
     vi.stubGlobal('requestAnimationFrame', () => 0);
     vi.stubGlobal('cancelAnimationFrame', () => {});
   });
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
 
   const sent = <T extends MixerCommand['type']>(type: T) =>
     fake.sent.filter((m): m is Extract<MixerCommand, { type: T }> => (m as MixerCommand).type === type);
@@ -240,6 +243,42 @@ describe('StemPlayer coordinator', () => {
     for (const d of fake.decodes.splice(0)) d.resolve([new Float32Array(chunk), new Float32Array(chunk)]);
     await flush();
     expect(sent('chunk').map((c) => c.index).sort()).toEqual([1, 2]);
+    player.dispose();
+  });
+
+  it('pauses when the AudioContext clock stops while it claims to be running, and replaces it on the next play', async () => {
+    const contexts: Array<{ state: string; currentTime: number; onstatechange: (() => void) | null }> = [];
+    vi.stubGlobal('AudioContext', function FakeAudioContext() {
+      const ctx = { ...fake.ctx, state: 'running', currentTime: 0, onstatechange: null, close: vi.fn(async () => {}), resume: vi.fn(async () => {}) };
+      contexts.push(ctx);
+      return ctx;
+    });
+    let frame: (() => void) | null = null;
+    vi.stubGlobal('requestAnimationFrame', (cb: () => void) => { frame = cb; return 1; });
+    let now = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const onPlayingChange = vi.fn();
+    fake.infos = { a: { sampleRate: 44100, channels: 2, totalSamples: chunk * 10, format: 'mp3' } };
+    const player = new StemPlayer({ onPlayingChange });
+    await player.load([{ id: 'a', url: '/a' }]);
+    player.play();
+    // Playing normally: the clock moves.
+    for (let i = 0; i < 5; i++) {
+      now += 1000;
+      contexts[0].currentTime += 1;
+      frame!();
+    }
+    expect(player.isPlaying).toBe(true);
+    // The screen locks; iOS stops rendering but the state stays 'running'.
+    now += 60_000;
+    frame!();
+    expect(player.isPlaying).toBe(false);
+    expect(onPlayingChange).toHaveBeenLastCalledWith(false);
+    expect(contexts).toHaveLength(1);
+
+    player.play();
+    expect(contexts).toHaveLength(2);
+    expect(player.isPlaying).toBe(true);
     player.dispose();
   });
 
