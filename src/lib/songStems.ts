@@ -50,6 +50,9 @@ export interface RecordedStemMeta {
   waveformBars: number[];
 }
 
+/** New audio for a recorded part, where it now starts, and its level and waveform. */
+export type RecordedAudioMeta = Pick<RecordedStemMeta, 'startMs' | 'nudgeMs' | 'durationMs' | 'gainDb' | 'waveformBars'>;
+
 export type RecordedStemPatch = Partial<Pick<SongStem, 'label' | 'visibility' | 'nudgeMs' | 'gainDb'>> & { effects?: StemEffectSettings | null };
 
 export function isRecordedStem(stem: SongStem): boolean {
@@ -154,6 +157,29 @@ export async function uploadRecordedStem(
   formData.append('file', new File([blob], 'part.opus', { type: 'audio/ogg' }));
   const data = await apiFetch<{ stem: SongStem }>(`${stemsUrl(bandId, songId)}/recordings`, {
     method: 'POST',
+    body: formData,
+  });
+  return data.stem;
+}
+
+/** Owner-only: replaces a recorded part's audio (a section recorded again). */
+export async function replaceRecordedStemAudio(
+  bandId: string,
+  songId: string,
+  stem: SongStem,
+  blob: Blob,
+  meta: RecordedAudioMeta,
+): Promise<SongStem> {
+  if (isDemoMode) return demoStore.delay(demoStore.replaceRecordedStemAudio(bandId, songId, stem.id, blob, meta));
+  const formData = new FormData();
+  formData.append('startMs', String(meta.startMs));
+  formData.append('nudgeMs', String(meta.nudgeMs));
+  formData.append('durationMs', String(Math.round(meta.durationMs)));
+  formData.append('gainDb', String(meta.gainDb));
+  if (meta.waveformBars.length) formData.append('waveformBars', JSON.stringify(meta.waveformBars));
+  formData.append('file', new File([blob], 'part.opus', { type: 'audio/ogg' }));
+  const data = await apiFetch<{ stem: SongStem }>(`${stemsUrl(bandId, songId)}/${stem.id}/audio`, {
+    method: 'PUT',
     body: formData,
   });
   return data.stem;

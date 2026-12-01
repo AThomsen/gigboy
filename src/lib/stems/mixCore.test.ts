@@ -189,6 +189,24 @@ describe('recorded parts: offset stems and buses', () => {
     expect(render(state, 1).results).toEqual(['underrun']); // the next block reaches into the part
   });
 
+  it('silences a stem over its mute window, fading in and out in a few ms', () => {
+    const state = createMixState({ chunkSize: 1000, stemRate: 44100, outputRate: 44100 });
+    addStem(state, 'part', 6000, () => 0.5);
+    const part = state.stems.get('part')!;
+    part.muteFrom = 1000;
+    part.muteTo = 3000;
+    state.playing = true;
+    const { left } = render(state, 45);
+    expect(left[900]).toBe(0.5); // before the window
+    expect(left[1000]).toBeGreaterThan(0.4); // a smooth fade, not a click
+    expect(left[2800]).toBeLessThan(0.001); // inside it
+    expect(left[3000]).toBeLessThan(0.1);
+    expect(left[5500]).toBeCloseTo(0.5, 2); // after it
+    part.muteTo = undefined; // cleared: heard throughout
+    state.position = 1500;
+    expect(render(state, 12).left[1400]).toBeCloseTo(0.5, 2);
+  });
+
   it('routes stems to their bus, falling back to bus 0 when the bus has no output', () => {
     const state = createMixState({ chunkSize: 1000, stemRate: 44100, outputRate: 44100 });
     addStem(state, 'backing', 1000, () => 0.25);

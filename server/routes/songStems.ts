@@ -284,6 +284,77 @@ bandSongStemsRouter.post(
   },
 );
 
+/**
+ * The owner of a recorded part replaces its audio (a section recorded again). Name, effects and
+ * who hears it stay; the download URL changes with the new version.
+ */
+bandSongStemsRouter.put(
+  '/:id/audio',
+  (req: Request, res: Response, next: NextFunction) => {
+    stemUpload.single('file')(req, res, (err) => {
+      if (handleUploadErrors(err, res)) return;
+      next();
+    });
+  },
+  async (req, res) => {
+    try {
+      const scope = await loadBandSongScope(req, res);
+      if (!scope) return;
+      const stem = await loadStem(req, res, scope.song.id);
+      if (!stem) return;
+      if (stem.kind !== 'recording' || stem.uploaderUserId !== req.userId) {
+        res.status(403).json({ error: 'Only the member who recorded this part can change it.' });
+        return;
+      }
+      const file = req.file;
+      if (!file) {
+        res.status(400).json({ error: 'No file was uploaded.' });
+        return;
+      }
+      if (!RECORDED_STEM_MIME_TYPES.includes(file.mimetype)) {
+        res.status(400).json({ error: 'Recorded parts must be Ogg Opus.' });
+        return;
+      }
+      const quotaCheck = await assertUploadWithinQuota(req.userId!, scope.bandId, file.size - stem.sizeBytes);
+      if (!quotaCheck.ok) {
+        res.status(413).json({ error: quotaCheck.message });
+        return;
+      }
+
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      // A fresh key, so a player streaming the old version isn't cut off.
+      const storageKey = `${scope.song.id}/stems/${stem.name}-${crypto.randomUUID()}.opus`;
+      await localStorageAdapter.save(storageKey, file.buffer, 'audio/ogg');
+      let row;
+      try {
+        [row] = await db
+          .update(songStems)
+          .set({
+            storageKey,
+            sizeBytes: file.size,
+            mimeType: 'audio/ogg',
+            durationMs: Math.round(parseClampedNumber(body.durationMs, 0, 24 * 3600_000, stem.durationMs)),
+            waveformBars: parseWaveformBars(body.waveformBars),
+            startMs: parseClampedNumber(body.startMs, 0, 24 * 3600_000, stem.startMs),
+            nudgeMs: parseClampedNumber(body.nudgeMs, -STEM_NUDGE_MAX_MS, STEM_NUDGE_MAX_MS, 0),
+            gainDb: parseClampedNumber(body.gainDb, -24, 40, stem.gainDb),
+            createdAt: new Date(),
+          })
+          .where(eq(songStems.id, stem.id))
+          .returning();
+      } catch (err) {
+        await localStorageAdapter.delete(storageKey);
+        throw err;
+      }
+      await localStorageAdapter.delete(stem.storageKey);
+      res.json({ stem: await stemToApi(req, row) });
+    } catch (err) {
+      console.error('Failed to replace recorded stem audio:', err);
+      res.status(500).json({ error: 'Something went wrong. Please try again.' });
+    }
+  },
+);
+
 /** The owner of a recorded part renames it, re-nudges its sync or changes who can hear it. */
 bandSongStemsRouter.patch('/:id', async (req, res) => {
   try {

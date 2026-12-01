@@ -1,14 +1,27 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MutableRefObject } from 'react';
 import type { StemPlayer } from '../lib/stemPlayer';
-import type { RecordedStemMeta, SongStem, StemVisibility } from '../lib/songStems';
+import type { RecordedAudioMeta, RecordedStemMeta, SongStem, StemVisibility } from '../lib/songStems';
+import { sanitizeEffects } from '../lib/stems/stemEffects';
 import { getMicrophoneUnavailableReason } from '../lib/mediaAccess';
 import { markReloadUnsafe } from '../lib/reloadGuard';
 import { readStoredString, writeStoredString } from '../lib/safeStorage';
 import { setAudioSessionType } from '../lib/webAudio';
 import { encodeOpusInWorker } from '../lib/stems/opusEncodeClient';
 import { DELAY_PROMINENCE_THRESHOLD } from '../lib/stems/delayEstimate';
-import { assembleTake, clampTakeStart, dbToGain, estimateLatencySeconds, isClearCalibration, measureRoundTrip, normalizationGainDb, reportedRoundTrip } from '../lib/stems/recordTake';
+import {
+  assembleTake,
+  clampTakeStart,
+  dbToGain,
+  estimateLatencySeconds,
+  isClearCalibration,
+  measureRoundTrip,
+  normalizationGainDb,
+  peakLimitGainDb,
+  reportedRoundTrip,
+  SPLICE_FADE_SECONDS,
+  spliceTake,
+} from '../lib/stems/recordTake';
 import { computeWaveformPeaks } from '../utils/waveform';
 import { STEM_WAVEFORM_BARS } from './useSongStems';
 
@@ -18,6 +31,33 @@ export const TAKE_STEM_ID = '__take';
 export const NUDGE_RANGE_MS = 150;
 
 const CALIBRATION_KEY = 'gigboy-record-latency-ms';
+
+/** Seconds of the song (the part being replaced included) played before a section is re-recorded. */
+export const COUNT_IN_SECONDS = 4;
+/**
+ * Seconds recorded past the end of a section before recording stops on its own: room for the
+ * round trip (what is sung at the end is heard by the mixer that much later) and the crossfade.
+ */
+const PUNCH_TAIL_SECONDS = 0.6;
+
+/** A section of one of your recorded parts to record again (song seconds). */
+export interface PunchTarget {
+  stem: SongStem;
+  from: number;
+  to: number;
+}
+
+/** What a replaced section was made from, to splice it again after a sync nudge. */
+interface PunchSource {
+  stem: SongStem;
+  old: Float32Array;
+  oldStart: number;
+  from: number;
+  to: number;
+  /** The new recording, in song time. */
+  pcm: Float32Array;
+  startSample: number;
+}
 
 /**
  * Corrections are kept per microphone: the same phone has a very different round trip with
@@ -54,6 +94,8 @@ export interface RecordedTake {
   speed: number;
   nudgeMs: number;
   sync: TakeSync;
+  /** Set when the take is a part with a section replaced: `pcm` is then the whole new part. */
+  punch?: PunchSource;
 }
 
 export type RecordingPhase = 'off' | 'arming' | 'armed' | 'recording' | 'processing' | 'review' | 'saving';
@@ -65,10 +107,35 @@ interface Options {
   speed: number;
   defaultLabel: string;
   saveRecordedStem: (blob: Blob, meta: RecordedStemMeta) => Promise<SongStem>;
+  replaceStemAudio: (stem: SongStem, blob: Blob, meta: RecordedAudioMeta) => Promise<SongStem>;
 }
 
-export function useStemRecording({ playerRef, transpose, speed, defaultLabel, saveRecordedStem }: Options) {
+/** The new part: the old one with the section spliced in (the new recording moved by `nudgeMs`). */
+function splicePunch(source: PunchSource, rate: number, nudgeMs: number) {
+  const takeStart = source.startSample + Math.round((nudgeMs / 1000) * rate);
+  // Stopped early: only what was recorded replaces the old part.
+  const recordedTo = takeStart + source.pcm.length - Math.ceil((SPLICE_FADE_SECONDS * rate) / 2);
+  const to = Math.min(Math.round(source.to * rate), recordedTo);
+  const from = Math.round(source.from * rate);
+  if (to - from < rate * 0.1) return null;
+  const spliced = spliceTake({ old: source.old, oldStart: source.oldStart, take: source.pcm, takeStart, from, to, fade: Math.round(SPLICE_FADE_SECONDS * rate) });
+  // The old part's level, unless the new section would then clip.
+  const gainDb = Math.min(source.stem.gainDb ?? 0, peakLimitGainDb(spliced.pcm));
+  const gain = dbToGain(gainDb);
+  const bars = computeWaveformPeaks(spliced.pcm.map((v) => v * gain), STEM_WAVEFORM_BARS, { normalize: false }).map((v) => Math.round(v * 1000) / 1000);
+  return { ...spliced, gainDb, bars };
+}
+
+/** Effectively "the whole song": silences the part being replaced while its new version is reviewed. */
+const WHOLE_SONG = { from: 0, to: 24 * 3600 };
+
+export function useStemRecording({ playerRef, transpose, speed, defaultLabel, saveRecordedStem, replaceStemAudio }: Options) {
   const [phase, setPhase] = useState<RecordingPhase>('off');
+  /** A section to record again instead of recording a new part (null: a new part). */
+  const [punch, setPunch] = useState<PunchTarget | null>(null);
+  const punchRef = useRef<PunchTarget | null>(null);
+  /** The part whose mute window this recorder set, to undo it. */
+  const mutedRef = useRef<string | null>(null);
   const [take, setTake] = useState<RecordedTake | null>(null);
   const [label, setLabel] = useState('');
   const [visibility, setVisibility] = useState<StemVisibility>('band');
@@ -101,6 +168,10 @@ export function useStemRecording({ playerRef, transpose, speed, defaultLabel, sa
       player.removeLocalStem(TAKE_STEM_ID);
       player.disarmRecording();
     }
+    if (mutedRef.current) player?.setMuteWindow(mutedRef.current, null);
+    mutedRef.current = null;
+    punchRef.current = null;
+    setPunch(null);
     stopStream();
     setTake(null);
     setPhase('off');
@@ -147,17 +218,31 @@ export function useStemRecording({ playerRef, transpose, speed, defaultLabel, sa
     }
   }, [playerRef, unavailable, defaultLabel]);
 
-  /** Starts recording from the playhead (call from a tap: it starts playback). */
+  /**
+   * Starts recording (call from a tap: it starts playback): a new part from the playhead, or with
+   * a section chosen, the section again: the song plays from COUNT_IN_SECONDS before it, the old
+   * part heard up to the section, and recording stops on its own at the section's end.
+   */
   const start = useCallback(() => {
     const player = playerRef.current;
     if (!player?.armed) return;
     player.removeLocalStem(TAKE_STEM_ID);
+    if (mutedRef.current) player.setMuteWindow(mutedRef.current, null);
+    mutedRef.current = null;
     setTake(null);
     setError(null);
+    const target = punch;
+    punchRef.current = target;
+    if (target) {
+      if (player.isPlaying) player.pause();
+      player.setMuteWindow(target.stem.id, { from: target.from, to: target.to });
+      mutedRef.current = target.stem.id;
+      player.seek(Math.max(0, target.from - COUNT_IN_SECONDS));
+    }
     player.startRecording();
     if (!player.isPlaying) player.play();
     setPhase('recording');
-  }, [playerRef]);
+  }, [playerRef, punch]);
 
   /** Stops recording and puts the take in the mix for review. */
   const stop = useCallback(async () => {
@@ -192,6 +277,35 @@ export function useStemRecording({ playerRef, transpose, speed, defaultLabel, sa
       const songTime = await takeToSongTime(assembled, input.stemRate);
       // Song-time start: the take's real-time start position is already in song samples.
       const { pcm, startSample } = clampTakeStart(songTime, assembled.startPosition);
+      const target = punchRef.current;
+      if (target) {
+        const rate = input.stemRate;
+        const decoded = await player.decodeStem(target.stem.id);
+        const channels = decoded.channels;
+        const old = channels.length > 1 ? channels[0].map((v, i) => (v + channels[1][i]) / 2) : channels[0];
+        const source: PunchSource = { stem: target.stem, old, oldStart: Math.round(decoded.startSeconds * rate), from: target.from, to: target.to, pcm, startSample };
+        const spliced = splicePunch(source, rate, 0);
+        if (!spliced) {
+          setError('Recording stopped before the section started. Nothing was replaced.');
+          player.setMuteWindow(target.stem.id, null);
+          mutedRef.current = null;
+          setPhase('armed');
+          return;
+        }
+        const recorded: RecordedTake = {
+          pcm: spliced.pcm, sampleRate: rate, startSample: spliced.startSample, gainDb: spliced.gainDb, bars: spliced.bars,
+          transpose, speed, nudgeMs: 0, sync, punch: source,
+        };
+        player.addLocalStem(TAKE_STEM_ID, { channels: [spliced.pcm], startSeconds: spliced.startSample / rate, recordTranspose: target.stem.recordTranspose ?? 0, gainDb: spliced.gainDb });
+        player.setStemEffects(TAKE_STEM_ID, sanitizeEffects(target.stem.effects));
+        // The new version stands in for the old one while you listen.
+        player.setMuteWindow(target.stem.id, WHOLE_SONG);
+        mutedRef.current = target.stem.id;
+        player.seek(Math.max(0, target.from - COUNT_IN_SECONDS));
+        setTake(recorded);
+        setPhase('review');
+        return;
+      }
       const gainDb = normalizationGainDb(pcm);
       const gain = dbToGain(gainDb);
       const bars = computeWaveformPeaks(pcm.map((v) => v * gain), STEM_WAVEFORM_BARS, { normalize: false }).map((v) => Math.round(v * 1000) / 1000);
@@ -203,20 +317,48 @@ export function useStemRecording({ playerRef, transpose, speed, defaultLabel, sa
     } catch (err) {
       console.error('[StemRecording] Failed to finish the take:', err);
       setError("Couldn't process the recording.");
+      if (mutedRef.current) player.setMuteWindow(mutedRef.current, null);
+      mutedRef.current = null;
       setPhase('armed');
     }
   }, [playerRef, calibrationMs, setCalibrationMs, transpose, speed]);
 
+  // Re-recording a section stops on its own a moment after the section's end (or the song's).
+  useEffect(() => {
+    const target = punchRef.current;
+    if (phase !== 'recording' || !target) return;
+    const timer = setInterval(() => {
+      const player = playerRef.current;
+      if (!player) return;
+      if (!player.isPlaying || player.position >= target.to + PUNCH_TAIL_SECONDS) {
+        clearInterval(timer);
+        void stop();
+      }
+    }, 50);
+    return () => clearInterval(timer);
+  }, [phase, playerRef, stop]);
+
   const setNudge = useCallback((nudgeMs: number) => {
     setTake((current) => {
       if (!current) return current;
-      playerRef.current?.setStemStart(TAKE_STEM_ID, (current.startSample / current.sampleRate) + nudgeMs / 1000);
+      const player = playerRef.current;
+      if (current.punch) {
+        // Only the new section moves: splice it in again.
+        const spliced = splicePunch(current.punch, current.sampleRate, nudgeMs);
+        if (!spliced) return current;
+        player?.addLocalStem(TAKE_STEM_ID, { channels: [spliced.pcm], startSeconds: spliced.startSample / current.sampleRate, recordTranspose: current.punch.stem.recordTranspose ?? 0, gainDb: spliced.gainDb });
+        player?.setStemEffects(TAKE_STEM_ID, sanitizeEffects(current.punch.stem.effects));
+        return { ...current, pcm: spliced.pcm, startSample: spliced.startSample, gainDb: spliced.gainDb, bars: spliced.bars, nudgeMs };
+      }
+      player?.setStemStart(TAKE_STEM_ID, (current.startSample / current.sampleRate) + nudgeMs / 1000);
       return { ...current, nudgeMs };
     });
   }, [playerRef]);
 
   const discard = useCallback(() => {
     playerRef.current?.removeLocalStem(TAKE_STEM_ID);
+    if (mutedRef.current) playerRef.current?.setMuteWindow(mutedRef.current, null);
+    mutedRef.current = null;
     setTake(null);
     setPhase(playerRef.current?.armed ? 'armed' : 'off');
   }, [playerRef]);
@@ -229,7 +371,19 @@ export function useStemRecording({ playerRef, transpose, speed, defaultLabel, sa
     try {
       const bytes = await encodeOpusInWorker(take.pcm.slice(), take.sampleRate);
       const blob = new Blob([bytes as Uint8Array<ArrayBuffer>], { type: 'audio/ogg' });
-      await saveRecordedStem(blob, {
+      if (take.punch) {
+        await replaceStemAudio(take.punch.stem, blob, {
+          startMs: (take.startSample / take.sampleRate) * 1000,
+          nudgeMs: 0, // the nudge went into the splice
+          durationMs: (take.pcm.length / take.sampleRate) * 1000,
+          gainDb: take.gainDb,
+          waveformBars: take.bars,
+        });
+        // The part's new file reloads the player; the old version's mute goes with it.
+        mutedRef.current = null;
+        punchRef.current = null;
+        setPunch(null);
+      } else await saveRecordedStem(blob, {
         label: label.trim() || defaultLabel,
         visibility,
         startMs: (take.startSample / take.sampleRate) * 1000,
@@ -251,7 +405,7 @@ export function useStemRecording({ playerRef, transpose, speed, defaultLabel, sa
       setError(err instanceof Error ? err.message : "Couldn't save the part.");
       setPhase('review');
     }
-  }, [take, label, defaultLabel, visibility, saveRecordedStem, playerRef, stopStream]);
+  }, [take, label, defaultLabel, visibility, saveRecordedStem, replaceStemAudio, playerRef, stopStream]);
 
   /** Measures the round trip with sweeps over the speaker; saves the correction for this microphone. */
   const measureLatency = useCallback(async () => {
@@ -304,6 +458,8 @@ export function useStemRecording({ playerRef, transpose, speed, defaultLabel, sa
   return {
     phase,
     take,
+    punch,
+    setPunch,
     label,
     setLabel,
     visibility,

@@ -5,7 +5,9 @@ import {
   loadSongStems,
   updateRecordedStem,
   uploadRecordedStem,
+  replaceRecordedStemAudio,
   uploadSongStem,
+  type RecordedAudioMeta,
   type RecordedStemMeta,
   type RecordedStemPatch,
   type SongStem,
@@ -210,6 +212,17 @@ export function useSongStems({ bandId, songId }: Params) {
     [bandId, songId],
   );
 
+  /** Replaces a recorded part's audio; throws so the recorder can keep the take on failure. */
+  const replaceStemAudio = useCallback(
+    async (stem: SongStem, blob: Blob, meta: RecordedAudioMeta): Promise<SongStem> => {
+      setError(null);
+      const saved = await replaceRecordedStemAudio(bandId, songId, stem, blob, meta);
+      setStems((prev) => prev.map((s) => (s.id === stem.id ? saved : s)));
+      return saved;
+    },
+    [bandId, songId],
+  );
+
   /** Owner-only metadata change; the audio URL (and so the cached file) stays the same. */
   const updateStem = useCallback(
     async (stem: SongStem, patch: RecordedStemPatch) => {
@@ -229,7 +242,7 @@ export function useSongStems({ bandId, songId }: Params) {
     [bandId, songId],
   );
 
-  return { stems, loading, progress, error, importStems, deleteStem, deleteAllStems, saveRecordedStem, updateStem };
+  return { stems, loading, progress, error, importStems, deleteStem, deleteAllStems, saveRecordedStem, replaceStemAudio, updateStem };
 }
 
 export type SongStemsState = ReturnType<typeof useSongStems>;

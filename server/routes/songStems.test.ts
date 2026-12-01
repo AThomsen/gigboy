@@ -271,6 +271,25 @@ describe('recorded parts', () => {
     expect((await call('GET', R, 'editor')).json.stems.map((s: { id: string }) => s.id)).toContain(stem.id);
   });
 
+  it('lets only the owner replace a part\'s audio, keeping its name, effects and id', async () => {
+    const up = await call('POST', `${R}/recordings`, 'viewer', stemForm(opus, 'audio/ogg', { label: 'Lead', startMs: '5000', nudgeMs: '30', gainDb: '3' }));
+    const stem = up.json.stem;
+    await patch(`${R}/${stem.id}`, 'viewer', { effects: { reverb: 0.5 } });
+    const fresh = Buffer.from('OggS-replaced-take');
+    const res = await call('PUT', `${R}/${stem.id}/audio`, 'viewer', stemForm(fresh, 'audio/ogg', {
+      startMs: '4000', nudgeMs: '0', durationMs: '9000', gainDb: '2.5', waveformBars: '[0.3]',
+    }));
+    expect(res.status).toBe(200);
+    expect(res.json.stem).toMatchObject({ id: stem.id, name: stem.name, label: 'Lead', startMs: 4000, nudgeMs: 0, durationMs: 9000, gainDb: 2.5, sizeBytes: fresh.length, waveformBars: [0.3] });
+    expect(res.json.stem.effects).toMatchObject({ reverb: 0.5 });
+    expect(res.json.stem.downloadUrl).not.toBe(stem.downloadUrl);
+    expect((await call('GET', res.json.stem.downloadUrl, 'editor')).buf.equals(fresh)).toBe(true);
+    expect((await call('PUT', `${R}/${stem.id}/audio`, 'editor', stemForm(fresh, 'audio/ogg'))).status).toBe(403);
+    expect((await call('PUT', `${R}/${stem.id}/audio`, 'viewer', stemForm(fresh, 'audio/mpeg'))).status).toBe(400);
+    expect((await call('PUT', `${R}/${stem.id}/audio`, 'viewer', new FormData())).status).toBe(400);
+    expect((await call('DELETE', `${R}/${stem.id}`, 'editor')).status).toBe(200);
+  });
+
   it('lets viewers add but not delete; editors delete shared parts, and delete-all spares hidden ones', async () => {
     const shared = (await call('GET', R, 'viewer')).json.stems;
     expect((await call('DELETE', `${R}/${shared[0].id}`, 'viewer')).status).toBe(403);
