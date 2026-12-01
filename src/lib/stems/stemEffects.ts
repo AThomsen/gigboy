@@ -92,6 +92,8 @@ export interface StemEffectState {
   limitEnv: number;
   // Reverb (Freeverb, mono in, stereo out).
   wet: number;
+  dry: number;
+  reverbFeedback: number;
   combsL: Comb[];
   combsR: Comb[];
   allpassL: Allpass[];
@@ -106,7 +108,13 @@ const COMP_MAKEUP_REFERENCE_DB = -6;
 /** Peak ceiling (linear, about −1 dBFS) of the limiter after the compressor. */
 const LIMIT_CEILING = 0.89;
 
-const REVERB_FEEDBACK = 0.84; // room size
+/**
+ * An amount's setting along a curve through three points: just on, 50 % (a sensible strength)
+ * and 100 % (as strong as it goes).
+ */
+function curve(amount: number, on: number, half: number, full: number): number {
+  return amount <= 0.5 ? on + (half - on) * amount * 2 : half + (full - half) * (amount - 0.5) * 2;
+}
 const REVERB_DAMP = 0.3;
 
 /** Builds the effect state for a part at the mixer's output rate. */
@@ -114,8 +122,8 @@ export function createEffectState(settings: StemEffectSettings, rate: number): S
   const scale = rate / 44100;
   const deEsser = settings.deEsser ?? 0;
   const compressor = settings.compressor ?? 0;
-  const compThresholdDb = -16 - 14 * compressor;
-  const compRatio = 1.5 + 4.5 * compressor;
+  const compThresholdDb = curve(compressor, -16, -30, -36);
+  const compRatio = curve(compressor, 1.5, 6, 20);
   const comb = (length: number): Comb => ({ buffer: new Float32Array(Math.max(1, Math.round(length * scale))), index: 0, store: 0 });
   const allpass = (length: number): Allpass => ({ buffer: new Float32Array(Math.max(1, Math.round(length * scale))), index: 0 });
   const reverb = settings.reverb ?? 0;
@@ -124,8 +132,8 @@ export function createEffectState(settings: StemEffectSettings, rate: number): S
     pop: settings.popFilter ? highPass(100, rate) : null,
     esBand: highPass(Math.min(5500, rate * 0.4), rate),
     esEnv: 0,
-    esThreshold: dbToGain(-30 - 12 * deEsser),
-    esSlope: 1 - 1 / (2 + 8 * deEsser),
+    esThreshold: dbToGain(curve(deEsser, -30, -42, -50)),
+    esSlope: 1 - 1 / curve(deEsser, 2, 10, 30),
     compEnv: 0,
     limitEnv: 0,
     compThresholdDb,
@@ -134,7 +142,11 @@ export function createEffectState(settings: StemEffectSettings, rate: number): S
     // its louder peaks come down a little and everything below them comes up (the part sounds
     // louder and denser, the way a compressed vocal should).
     compMakeup: dbToGain((COMP_MAKEUP_REFERENCE_DB - compThresholdDb) * (1 - 1 / compRatio)),
-    wet: reverb * 0.6,
+    wet: curve(reverb, 0, 0.6, 1),
+    // Past 50 % the dry part steps back a little, so dry and wet together stay under full scale.
+    dry: curve(reverb, 1, 1, 0.8),
+    // Room size: the room grows only past 50 %.
+    reverbFeedback: curve(reverb, 0.84, 0.84, 0.92),
     combsL: reverb > 0 ? COMBS.map(comb) : [],
     combsR: reverb > 0 ? COMBS.map((l) => comb(l + STEREO_SPREAD)) : [],
     allpassL: reverb > 0 ? ALLPASSES.map(allpass) : [],
@@ -145,10 +157,10 @@ export function createEffectState(settings: StemEffectSettings, rate: number): S
   };
 }
 
-function runComb(c: Comb, x: number): number {
+function runComb(c: Comb, x: number, feedback: number): number {
   const out = c.buffer[c.index];
   c.store = out * (1 - REVERB_DAMP) + c.store * REVERB_DAMP;
-  c.buffer[c.index] = x + c.store * REVERB_FEEDBACK;
+  c.buffer[c.index] = x + c.store * feedback;
   if (++c.index >= c.buffer.length) c.index = 0;
   return out;
 }
@@ -197,15 +209,15 @@ export function processEffects(state: StemEffectState, input: number, out: Float
     let wl = 0;
     let wr = 0;
     for (let i = 0; i < state.combsL.length; i++) {
-      wl += runComb(state.combsL[i], feed);
-      wr += runComb(state.combsR[i], feed);
+      wl += runComb(state.combsL[i], feed, state.reverbFeedback);
+      wr += runComb(state.combsR[i], feed, state.reverbFeedback);
     }
     for (let i = 0; i < state.allpassL.length; i++) {
       wl = runAllpass(state.allpassL[i], wl);
       wr = runAllpass(state.allpassR[i], wr);
     }
-    left += wl * state.wet;
-    right += wr * state.wet;
+    left = x * state.dry + wl * state.wet;
+    right = x * state.dry + wr * state.wet;
   }
   out[0] = left;
   out[1] = right;
