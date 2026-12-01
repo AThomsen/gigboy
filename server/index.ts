@@ -8,6 +8,7 @@ import { securityHeaders } from './middleware/securityHeaders.js';
 import { resolveOrigin } from './lib/http.js';
 import { getPublicPressKitData } from './routes/publicPressKits.js';
 import { renderPressKitOgHtml } from './lib/pressKitOg.js';
+import { applyAppNameToHtml, applyAppNameToManifest, readAppName } from './lib/appName.js';
 import { authRateLimit } from './middleware/rateLimit.js';
 import { authRouter } from './routes/auth.js';
 import { magicLinkRouter } from './routes/magicLinks.js';
@@ -171,11 +172,21 @@ app.use((req, res, next) => {
 
 // Cached once at startup (not re-read per request) — index.html doesn't change while the server runs.
 const INDEX_HTML_PATH = path.join(DIST_DIR, 'index.html');
+const APP_NAME = readAppName();
 let cachedIndexHtml: string | null = null;
 try {
-  cachedIndexHtml = fs.readFileSync(INDEX_HTML_PATH, 'utf-8');
+  cachedIndexHtml = applyAppNameToHtml(fs.readFileSync(INDEX_HTML_PATH, 'utf-8'), APP_NAME);
 } catch (err) {
   console.warn('Could not read dist/index.html at startup; press kit OG-tag SSR is disabled.', err);
+}
+
+// The PWA manifest, with APP_NAME as the home-screen name. Read once at startup like index.html.
+const MANIFEST_PATH = path.join(DIST_DIR, 'manifest.webmanifest');
+let cachedManifest: string | null = null;
+try {
+  cachedManifest = applyAppNameToManifest(fs.readFileSync(MANIFEST_PATH, 'utf-8'), APP_NAME);
+} catch (err) {
+  console.warn('Could not read dist/manifest.webmanifest at startup; APP_NAME will not reach the manifest.', err);
 }
 
 /**
@@ -205,10 +216,30 @@ app.get('/public/press-kit/:token', async (req, res, next) => {
   }
 });
 
-app.use(express.static(DIST_DIR));
-app.get('/{*splat}', (_req, res) => {
-  res.sendFile(path.join(DIST_DIR, 'index.html'));
+app.get('/manifest.webmanifest', (_req, res, next) => {
+  if (!cachedManifest) {
+    next();
+    return;
+  }
+  res.setHeader('Content-Type', 'application/manifest+json');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.send(cachedManifest);
 });
+
+/** index.html with APP_NAME applied, for `/`, `/index.html` and every SPA route. */
+function sendIndexHtml(res: express.Response) {
+  if (!cachedIndexHtml) {
+    res.sendFile(INDEX_HTML_PATH);
+    return;
+  }
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.send(cachedIndexHtml);
+}
+
+app.get('/index.html', (_req, res) => sendIndexHtml(res));
+app.use(express.static(DIST_DIR, { index: false }));
+app.get('/{*splat}', (_req, res) => sendIndexHtml(res));
 
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 app.use((err: unknown, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
