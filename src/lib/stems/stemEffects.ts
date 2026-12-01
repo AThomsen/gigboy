@@ -88,6 +88,8 @@ export interface StemEffectState {
   compThresholdDb: number;
   compSlope: number;
   compMakeup: number;
+  /** Limiter after the compressor: catches the onsets its attack is too slow for. */
+  limitEnv: number;
   // Reverb (Freeverb, mono in, stereo out).
   wet: number;
   combsL: Comb[];
@@ -98,6 +100,11 @@ export interface StemEffectState {
   release: number;
   esRelease: number;
 }
+
+/** Level (dBFS, peak envelope) the compressor's make-up gain restores in full. */
+const COMP_MAKEUP_REFERENCE_DB = -6;
+/** Peak ceiling (linear, about −1 dBFS) of the limiter after the compressor. */
+const LIMIT_CEILING = 0.89;
 
 const REVERB_FEEDBACK = 0.84; // room size
 const REVERB_DAMP = 0.3;
@@ -120,10 +127,13 @@ export function createEffectState(settings: StemEffectSettings, rate: number): S
     esThreshold: dbToGain(-30 - 12 * deEsser),
     esSlope: 1 - 1 / (2 + 8 * deEsser),
     compEnv: 0,
+    limitEnv: 0,
     compThresholdDb,
     compSlope: 1 - 1 / compRatio,
-    // Give back about half of what the compressor takes off at its threshold.
-    compMakeup: dbToGain(-compThresholdDb * (1 - 1 / compRatio) * 0.35),
+    // Make-up gain: a part peaking at COMP_MAKEUP_REFERENCE_DB comes out as loud as it went in, so
+    // its louder peaks come down a little and everything below them comes up (the part sounds
+    // louder and denser, the way a compressed vocal should).
+    compMakeup: dbToGain((COMP_MAKEUP_REFERENCE_DB - compThresholdDb) * (1 - 1 / compRatio)),
     wet: reverb * 0.6,
     combsL: reverb > 0 ? COMBS.map(comb) : [],
     combsR: reverb > 0 ? COMBS.map((l) => comb(l + STEREO_SPREAD)) : [],
@@ -174,6 +184,10 @@ export function processEffects(state: StemEffectState, input: number, out: Float
     const overDb = levelDb - state.compThresholdDb;
     const reductionDb = overDb > 0 ? overDb * state.compSlope : 0;
     x = x * dbToGain(-reductionDb) * state.compMakeup;
+    // Instant attack, so nothing gets past it; releases like the compressor.
+    const peak = Math.abs(x);
+    state.limitEnv = peak > state.limitEnv ? peak : peak + (state.limitEnv - peak) * state.release;
+    if (state.limitEnv > LIMIT_CEILING) x *= LIMIT_CEILING / state.limitEnv;
   }
 
   let left = x;

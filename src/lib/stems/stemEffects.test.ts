@@ -60,6 +60,16 @@ describe('stem effects', () => {
     expect(quiet).toBeGreaterThanOrEqual(rms(sine(440, 0.03)) * 0.99);
   });
 
+  it('compressor makes a normalised part louder, not quieter, without clipping', () => {
+    // Around the normalisation target (−20 dBFS RMS), and near the peak ceiling.
+    const body = sine(440, 0.14);
+    const peak = sine(440, 0.89);
+    for (const amount of [0.3, 1]) {
+      expect(rms(run({ compressor: amount }, body).left)).toBeGreaterThan(rms(body) * 1.4);
+      expect(Math.max(...run({ compressor: amount }, peak).left.map(Math.abs))).toBeLessThan(1);
+    }
+  });
+
   it('reverb rings on after the part stops, in stereo', () => {
     const input = new Float32Array(RATE);
     for (let i = 0; i < 2400; i++) input[i] = Math.sin(i * 0.3) * 0.5; // 50 ms burst
