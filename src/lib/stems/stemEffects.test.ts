@@ -82,6 +82,21 @@ describe('stem effects', () => {
     expect(Math.max(...left.map(Math.abs))).toBeLessThan(1);
   });
 
+  it('effects grow stronger past 50 %, and the reverb still dies away at 100 %', () => {
+    const ess = sine(7000, 0.2);
+    expect(rms(run({ deEsser: 1 }, ess).left)).toBeLessThan(rms(run({ deEsser: 0.5 }, ess).left));
+    const quiet = sine(440, 0.03);
+    expect(rms(run({ compressor: 1 }, quiet).left)).toBeGreaterThan(rms(run({ compressor: 0.5 }, quiet).left));
+    const input = new Float32Array(RATE * 2);
+    for (let i = 0; i < 2400; i++) input[i] = Math.sin(i * 0.3) * 0.89;
+    const half = run({ reverb: 0.5 }, input).left;
+    const full = run({ reverb: 1 }, input).left;
+    const tail = (s: Float32Array) => rms(s.subarray(RATE * 0.2, RATE * 0.6));
+    expect(tail(full)).toBeGreaterThan(tail(half));
+    expect(rms(full.subarray(RATE * 1.5))).toBeLessThan(tail(full) / 4);
+    expect(Math.max(...full.map(Math.abs))).toBeLessThan(1);
+  });
+
   it('cleans settings from the wire', () => {
     expect(sanitizeEffects({ popFilter: true, deEsser: 2, compressor: -1, reverb: 0.333, extra: 1 })).toEqual({ popFilter: true, deEsser: 1, compressor: 0, reverb: 0.33 });
     expect(sanitizeEffects({ popFilter: false, reverb: 0 })).toBeNull();
