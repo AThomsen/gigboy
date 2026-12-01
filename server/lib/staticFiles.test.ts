@@ -52,8 +52,37 @@ describe('serveBuiltApp', () => {
     expect(await res.text()).toContain('<title>Gigboy</title>');
   });
 
+  it('serves index.html at / and /index.html too', async () => {
+    for (const route of ['/', '/index.html']) {
+      const res = await fetch(`${base}${route}`);
+      expect(res.headers.get('cache-control')).toBe('no-cache');
+      expect(await res.text()).toContain('<title>Gigboy</title>');
+    }
+  });
+
   it('leaves API routes mounted before it uncompressed', async () => {
     const res = await fetch(`${base}/api/ping`, { headers: { 'accept-encoding': 'gzip' } });
     expect(res.headers.get('content-encoding')).toBeNull();
+  });
+});
+
+describe('serveBuiltApp with its own index.html', () => {
+  it('sends it for /, /index.html and client routes, but not for files', async () => {
+    const dist = fs.mkdtempSync(path.join(os.tmpdir(), 'gigboy-dist-'));
+    fs.writeFileSync(path.join(dist, 'index.html'), '<title>Gigboy</title>');
+    fs.writeFileSync(path.join(dist, 'sw.js'), 'self;');
+    const app = express();
+    serveBuiltApp(app, dist, (res) => { res.send('<title>Gigboy Staging</title>'); });
+    const server = app.listen(0);
+    await new Promise((resolve) => server.once('listening', resolve));
+    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    try {
+      for (const route of ['/', '/index.html', '/bands/1']) {
+        expect(await (await fetch(`${base}${route}`)).text()).toBe('<title>Gigboy Staging</title>');
+      }
+      expect(await (await fetch(`${base}/sw.js`)).text()).toBe('self;');
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 });

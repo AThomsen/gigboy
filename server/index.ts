@@ -11,6 +11,7 @@ import { resolveOrigin } from './lib/http.js';
 import { serveBuiltApp } from './lib/staticFiles.js';
 import { getPublicPressKitData } from './routes/publicPressKits.js';
 import { renderPressKitOgHtml } from './lib/pressKitOg.js';
+import { applyAppNameToHtml, applyAppNameToManifest, readAppName } from './lib/appName.js';
 import { authPasswordRateLimit, authRateLimit } from './middleware/rateLimit.js';
 import { authRouter } from './routes/auth.js';
 import { magicLinkRouter } from './routes/magicLinks.js';
@@ -98,9 +99,11 @@ const DIST_DIR = path.resolve(__dirname, '../dist');
 
 // Cached once at startup (not re-read per request) — index.html doesn't change while the server runs.
 const INDEX_HTML_PATH = path.join(DIST_DIR, 'index.html');
+const APP_NAME = readAppName();
 let cachedIndexHtml: string | null = null;
 try {
-  cachedIndexHtml = fs.readFileSync(INDEX_HTML_PATH, 'utf-8');
+  // APP_NAME only changes the title and meta tags, so the inline-script hashes below still match.
+  cachedIndexHtml = applyAppNameToHtml(fs.readFileSync(INDEX_HTML_PATH, 'utf-8'), APP_NAME);
 } catch (err) {
   console.warn('Could not read dist/index.html at startup; press kit OG-tag SSR is disabled.', err);
 }
@@ -194,6 +197,15 @@ app.use((req, res, next) => {
 });
 
 
+// The PWA manifest, with APP_NAME as the home-screen name. Read once at startup like index.html.
+const MANIFEST_PATH = path.join(DIST_DIR, 'manifest.webmanifest');
+let cachedManifest: string | null = null;
+try {
+  cachedManifest = applyAppNameToManifest(fs.readFileSync(MANIFEST_PATH, 'utf-8'), APP_NAME);
+} catch (err) {
+  console.warn('Could not read dist/manifest.webmanifest at startup; APP_NAME will not reach the manifest.', err);
+}
+
 /**
  * Ports functions/public/press-kit/[token].ts's Cloudflare HTMLRewriter-based OG-tag injection to
  * Express: intercepts `GET /public/press-kit/:token`, looks up the press kit in-process, and rewrites
@@ -221,7 +233,28 @@ app.get('/public/press-kit/:token', async (req, res, next) => {
   }
 });
 
-serveBuiltApp(app, DIST_DIR);
+app.get('/manifest.webmanifest', (_req, res, next) => {
+  if (!cachedManifest) {
+    next();
+    return;
+  }
+  res.setHeader('Content-Type', 'application/manifest+json');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.send(cachedManifest);
+});
+
+/** index.html with APP_NAME applied, for `/`, `/index.html` and every SPA route. */
+function sendIndexHtml(res: express.Response) {
+  res.setHeader('Cache-Control', 'no-cache');
+  if (!cachedIndexHtml) {
+    res.sendFile(INDEX_HTML_PATH);
+    return;
+  }
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.send(cachedIndexHtml);
+}
+
+serveBuiltApp(app, DIST_DIR, sendIndexHtml);
 
 app.use(errorHandler);
 

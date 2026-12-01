@@ -85,6 +85,10 @@ uploaded files.
      invite links, press-kit share URLs and social-preview tags. (Calendar subscription links
      don't need it: they're built from the address the page is opened at.) Without it those URLs are
      derived from the incoming `Host` header, which a client can forge.
+   - `APP_NAME` (optional) — the name under the icon when Gigboy is added to a phone's home
+     screen, and in browser tabs. Defaults to `GIGBOY`; set it to tell instances apart, e.g.
+     `GIGBOY Staging`. Phones that already installed the app keep the old name until it is
+     removed and added again.
    - `TRUST_PROXY` — set to `1` for a single proxy hop (or a subnet/list per Express's
      "trust proxy" docs). The auth rate limiter keys on the client IP; behind a proxy with
      this left at its default (`false`) every request looks like it comes from the proxy, so
