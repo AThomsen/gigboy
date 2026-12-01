@@ -102,6 +102,7 @@ vi.mock('../lib/stemPlayer', async () => {
     setLoop() {}
     setSpeed() {}
     setTranspose() {}
+    setTempo() {}
     dispose() {}
   }
   return { ...actual, StemPlayer: FakeStemPlayer };
