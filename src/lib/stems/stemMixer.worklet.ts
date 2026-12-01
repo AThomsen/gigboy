@@ -46,6 +46,8 @@ export type MixerCommand =
   | { type: 'gains'; gains: Record<string, number> }
   | { type: 'master'; value: number }
   | { type: 'speed'; percent: number }
+  /** The song's tempo, for the echo on recorded parts (null: the song has none). */
+  | { type: 'tempo'; bpm: number | null }
   | { type: 'play' }
   | { type: 'pause' }
   | { type: 'seek'; position: number }
@@ -100,6 +102,7 @@ class StemMixerProcessor extends AudioWorkletProcessor {
   private blocks = 0;
   private underrun = false;
   private baseGains = new Map<string, number>();
+  private bpm: number | null = null;
   private laneGains = new Map<string, number>();
   private busOutputs: Float32Array[][] = [];
   private recording = false;
@@ -115,6 +118,11 @@ class StemMixerProcessor extends AudioWorkletProcessor {
   }
 
   private command(cmd: MixerCommand): void {
+    if (cmd.type === 'tempo') {
+      this.bpm = cmd.bpm;
+      if (this.state) for (const [id, stem] of this.state.stems) if (stem.fx) this.applyEffects(id, stem, stem.fx.settings);
+      return;
+    }
     if (cmd.type === 'config') {
       const state = createMixState({ chunkSize: cmd.chunkSize, stemRate: cmd.stemRate, outputRate: sampleRate });
       state.totalSamples = cmd.totalSamples;
@@ -222,7 +230,7 @@ class StemMixerProcessor extends AudioWorkletProcessor {
   private applyEffects(id: string, stem: MixStem, effects: StemEffectSettings | null): void {
     const base = this.baseGains.get(id) ?? 1;
     const lane = this.laneGains.get(id) ?? stem.targetGain / (stem.fx ? 1 : base);
-    stem.fx = effects && hasEffects(effects) ? createEffectState(effects, sampleRate) : null;
+    stem.fx = effects && hasEffects(effects) ? createEffectState(effects, sampleRate, this.bpm) : null;
     stem.preGain = stem.fx ? base : 1;
     stem.targetGain = lane * (stem.fx ? 1 : base);
     stem.gain = stem.targetGain;

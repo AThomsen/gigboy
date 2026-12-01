@@ -1,6 +1,7 @@
 /**
  * Effects for recorded parts, run by the stem mixer on each part before it is mixed (so before
- * the pitch shifter of its bus): a pop filter, an S filter (de-esser), a compressor and a reverb.
+ * the pitch shifter of its bus), in this order: a pop filter, a noise gate, a tone control, an S
+ * filter (de-esser), a compressor, a doubler, an echo and a reverb.
  * Each runs per output frame; the parts are mono, the reverb makes them stereo. Everything is
  * plain arithmetic on preallocated state, as it runs on the audio thread. Levels assume the
  * part's normalisation gain has been applied first (around −20 dBFS RMS, peaks under −1 dBFS).
@@ -10,29 +11,35 @@
 export interface StemEffectSettings {
   /** Low cut at 100 Hz against plosive thumps ("p", "b") and handling noise. */
   popFilter?: boolean;
+  /** Noise gate: how firmly the part is turned down between phrases (the band and room the mic heard). */
+  gate?: number;
+  /** Tone, −1 (darker) to 1 (brighter); 0 leaves it as recorded. */
+  tone?: number;
   /** S filter (de-esser): how strongly sharp "s"/"t" sounds are tamed. */
   deEsser?: number;
   /** How much the part's dynamics are evened out (with automatic make-up gain). */
   compressor?: number;
+  /** Doubler: a second, slightly late and detuned voice on each side, so one voice sounds like two. */
+  doubler?: number;
+  /** Echo on the beat (when the song has a tempo): how loud, and how long it repeats. */
+  echo?: number;
   /** How much room the part gets. */
   reverb?: number;
 }
 
+const AMOUNTS = ['gate', 'deEsser', 'compressor', 'doubler', 'echo', 'reverb'] as const;
+
 export function hasEffects(settings: StemEffectSettings | null | undefined): boolean {
-  return Boolean(settings && (settings.popFilter || (settings.deEsser ?? 0) > 0 || (settings.compressor ?? 0) > 0 || (settings.reverb ?? 0) > 0));
+  return Boolean(settings && (settings.popFilter || (settings.tone ?? 0) !== 0 || AMOUNTS.some((key) => (settings[key] ?? 0) > 0)));
 }
 
 /** Clamps settings from the wire to their ranges; unknown keys are dropped. */
 export function sanitizeEffects(raw: unknown): StemEffectSettings | null {
   if (!raw || typeof raw !== 'object') return null;
   const value = raw as Record<string, unknown>;
-  const amount = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(Math.min(1, Math.max(0, v)) * 100) / 100 : 0);
-  const settings: StemEffectSettings = {
-    popFilter: value.popFilter === true,
-    deEsser: amount(value.deEsser),
-    compressor: amount(value.compressor),
-    reverb: amount(value.reverb),
-  };
+  const amount = (v: unknown, min = 0) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(Math.min(1, Math.max(min, v)) * 100) / 100 : 0);
+  const settings: StemEffectSettings = { popFilter: value.popFilter === true, tone: amount(value.tone, -1) };
+  for (const key of AMOUNTS) settings[key] = amount(value[key]);
   return hasEffects(settings) ? settings : null;
 }
 
@@ -55,6 +62,38 @@ function highPass(frequency: number, rate: number): Biquad {
   };
 }
 
+/** High shelf (shelf slope 1), RBJ cookbook. */
+function highShelf(frequency: number, gainDb: number, rate: number): Biquad {
+  const a = Math.pow(10, gainDb / 40);
+  const w = (2 * Math.PI * frequency) / rate;
+  const cos = Math.cos(w);
+  const alpha = Math.sin(w) / 2 * Math.SQRT2;
+  const sq = 2 * Math.sqrt(a) * alpha;
+  const a0 = (a + 1) - (a - 1) * cos + sq;
+  return {
+    b0: (a * ((a + 1) + (a - 1) * cos + sq)) / a0,
+    b1: (-2 * a * ((a - 1) + (a + 1) * cos)) / a0,
+    b2: (a * ((a + 1) + (a - 1) * cos - sq)) / a0,
+    a1: (2 * ((a - 1) - (a + 1) * cos)) / a0,
+    a2: ((a + 1) - (a - 1) * cos - sq) / a0,
+    z1: 0, z2: 0,
+  };
+}
+
+/** Peaking EQ, RBJ cookbook. */
+function peaking(frequency: number, q: number, gainDb: number, rate: number): Biquad {
+  const a = Math.pow(10, gainDb / 40);
+  const w = (2 * Math.PI * frequency) / rate;
+  const cos = Math.cos(w);
+  const alpha = Math.sin(w) / (2 * q);
+  const a0 = 1 + alpha / a;
+  return {
+    b0: (1 + alpha * a) / a0, b1: (-2 * cos) / a0, b2: (1 - alpha * a) / a0,
+    a1: (-2 * cos) / a0, a2: (1 - alpha / a) / a0,
+    z1: 0, z2: 0,
+  };
+}
+
 function biquad(f: Biquad, x: number): number {
   const y = f.b0 * x + f.z1;
   f.z1 = f.b1 * x - f.a1 * y + f.z2;
@@ -73,11 +112,44 @@ const ALLPASSES = [556, 441, 341, 225];
 const STEREO_SPREAD = 23;
 
 interface Comb { buffer: Float32Array; index: number; store: number }
+/** A delay line read at a fractional delay (linear interpolation). */
+interface DelayLine { buffer: Float32Array; index: number }
+
+function delayWrite(d: DelayLine, x: number): void {
+  d.buffer[d.index] = x;
+  if (++d.index >= d.buffer.length) d.index = 0;
+}
+
+/** The sample written `delay` samples before the last write (1 ≤ delay < length). */
+function delayRead(d: DelayLine, delay: number): number {
+  const length = d.buffer.length;
+  let pos = d.index - 1 - delay;
+  while (pos < 0) pos += length;
+  const i = Math.floor(pos);
+  const t = pos - i;
+  const a = d.buffer[i];
+  const b = d.buffer[i + 1 >= length ? 0 : i + 1];
+  return a + (b - a) * t;
+}
 interface Allpass { buffer: Float32Array; index: number }
 
 export interface StemEffectState {
   settings: StemEffectSettings;
   pop: Biquad | null;
+  // Noise gate: opens above its threshold, holds, then closes down to its floor.
+  gateEnv: number;
+  gateGain: number;
+  gateHold: number;
+  gateOpen: number;
+  gateClose: number;
+  gateFloor: number;
+  gateHoldFrames: number;
+  gateAttack: number;
+  gateRelease: number;
+  gateDetect: number;
+  // Tone: a high shelf, and (brighter) a cut in the boxy low mids.
+  toneShelf: Biquad | null;
+  toneMid: Biquad | null;
   // S filter: the part dips while the band above ~5.5 kHz (sibilance) is too loud.
   esBand: Biquad;
   esEnv: number;
@@ -90,6 +162,21 @@ export interface StemEffectState {
   compMakeup: number;
   /** Limiter after the compressor: catches the onsets its attack is too slow for. */
   limitEnv: number;
+  // Doubler: two modulated short delays, one each side.
+  doublerLine: DelayLine | null;
+  doublerMix: number;
+  doublerDepth: number;
+  doublerPhase: number;
+  doublerStep: number;
+  doublerBaseL: number;
+  doublerBaseR: number;
+  // Echo: a delay with damped feedback; its time is set in song time and follows the speed.
+  echoLine: DelayLine | null;
+  echoSongFrames: number;
+  echoMix: number;
+  echoFeedback: number;
+  echoDamp: number;
+  echoStore: number;
   // Reverb (Freeverb, mono in, stereo out).
   wet: number;
   dry: number;
@@ -117,8 +204,23 @@ function curve(amount: number, on: number, half: number, full: number): number {
 }
 const REVERB_DAMP = 0.3;
 
-/** Builds the effect state for a part at the mixer's output rate. */
-export function createEffectState(settings: StemEffectSettings, rate: number): StemEffectState {
+/** Seconds of song time the echo waits: a beat, or half of one in slow songs; without a tempo, a fixed time. */
+export function echoSeconds(bpm: number | null | undefined): number {
+  if (!bpm || !Number.isFinite(bpm) || bpm <= 0) return 0.375;
+  let beat = 60 / bpm;
+  while (beat > 0.75) beat /= 2;
+  while (beat < 0.2) beat *= 2;
+  return beat;
+}
+
+/** Slowest playback (percent) the echo's line is long enough for. */
+const ECHO_MIN_SPEED = 50;
+
+/**
+ * Builds the effect state for a part at the mixer's output rate. `bpm` is the song's tempo (for
+ * the echo), when it has one.
+ */
+export function createEffectState(settings: StemEffectSettings, rate: number, bpm?: number | null): StemEffectState {
   const scale = rate / 44100;
   const deEsser = settings.deEsser ?? 0;
   const compressor = settings.compressor ?? 0;
@@ -127,9 +229,43 @@ export function createEffectState(settings: StemEffectSettings, rate: number): S
   const comb = (length: number): Comb => ({ buffer: new Float32Array(Math.max(1, Math.round(length * scale))), index: 0, store: 0 });
   const allpass = (length: number): Allpass => ({ buffer: new Float32Array(Math.max(1, Math.round(length * scale))), index: 0 });
   const reverb = settings.reverb ?? 0;
+  const gate = settings.gate ?? 0;
+  const gateThresholdDb = curve(gate, -62, -48, -38);
+  const tone = settings.tone ?? 0;
+  const doubler = settings.doubler ?? 0;
+  const echo = settings.echo ?? 0;
+  const echoFrames = echoSeconds(bpm) * rate;
   return {
     settings,
     pop: settings.popFilter ? highPass(100, rate) : null,
+    gateEnv: 0,
+    gateGain: 1,
+    gateHold: 0,
+    gateOpen: dbToGain(gateThresholdDb),
+    // A little lower to close than to open, so it doesn't chatter at the edge.
+    gateClose: dbToGain(gateThresholdDb - 6),
+    gateFloor: dbToGain(curve(gate, -12, -36, -70)),
+    gateHoldFrames: Math.round(0.12 * rate),
+    gateAttack: coefficient(0.002, rate),
+    gateRelease: coefficient(0.15, rate),
+    gateDetect: coefficient(0.03, rate),
+    toneShelf: tone > 0
+      ? highShelf(Math.min(4000, rate * 0.4), curve(tone, 0, 5, 9), rate)
+      : tone < 0 ? highShelf(Math.min(3000, rate * 0.4), -curve(-tone, 0, 6, 12), rate) : null,
+    toneMid: tone > 0 ? peaking(350, 1, -curve(tone, 0, 3, 6), rate) : null,
+    doublerLine: doubler > 0 ? { buffer: new Float32Array(Math.ceil(0.05 * rate)), index: 0 } : null,
+    doublerMix: curve(doubler, 0.3, 0.55, 0.8),
+    doublerDepth: curve(doubler, 0.001, 0.002, 0.003) * rate,
+    doublerPhase: 0,
+    doublerStep: (2 * Math.PI * 0.35) / rate,
+    doublerBaseL: 0.017 * rate,
+    doublerBaseR: 0.026 * rate,
+    echoLine: echo > 0 ? { buffer: new Float32Array(Math.ceil((echoFrames * 100) / ECHO_MIN_SPEED) + 2), index: 0 } : null,
+    echoSongFrames: echoFrames,
+    echoMix: curve(echo, 0.15, 0.32, 0.5),
+    echoFeedback: curve(echo, 0.1, 0.3, 0.5),
+    echoDamp: 0.35,
+    echoStore: 0,
     esBand: highPass(Math.min(5500, rate * 0.4), rate),
     esEnv: 0,
     esThreshold: dbToGain(curve(deEsser, -30, -42, -50)),
@@ -172,11 +308,27 @@ function runAllpass(a: Allpass, x: number): number {
   return buffered - x;
 }
 
-/** Output of one frame: written to `out[0]` (left) and `out[1]` (right). */
-export function processEffects(state: StemEffectState, input: number, out: Float64Array): void {
+/**
+ * Output of one frame: written to `out[0]` (left) and `out[1]` (right). `speed` is the playback
+ * speed in percent: the echo stays on the beat when the song plays slower or faster.
+ */
+export function processEffects(state: StemEffectState, input: number, out: Float64Array, speed = 100): void {
   let x = input;
   const s = state.settings;
   if (state.pop) x = biquad(state.pop, x);
+
+  if ((s.gate ?? 0) > 0) {
+    const level = Math.abs(x);
+    state.gateEnv = level > state.gateEnv ? level : level + (state.gateEnv - level) * state.gateDetect;
+    if (state.gateEnv > state.gateOpen) state.gateHold = state.gateHoldFrames;
+    else if (state.gateEnv < state.gateClose && state.gateHold > 0) state.gateHold -= 1;
+    const target = state.gateHold > 0 ? 1 : state.gateFloor;
+    state.gateGain = target + (state.gateGain - target) * (target > state.gateGain ? state.gateAttack : state.gateRelease);
+    x *= state.gateGain;
+  }
+
+  if (state.toneShelf) x = biquad(state.toneShelf, x);
+  if (state.toneMid) x = biquad(state.toneMid, x);
 
   if ((s.deEsser ?? 0) > 0) {
     const high = biquad(state.esBand, x);
@@ -204,6 +356,30 @@ export function processEffects(state: StemEffectState, input: number, out: Float
 
   let left = x;
   let right = x;
+
+  const doubler = state.doublerLine;
+  if (doubler) {
+    delayWrite(doubler, x);
+    state.doublerPhase += state.doublerStep;
+    if (state.doublerPhase > 2 * Math.PI) state.doublerPhase -= 2 * Math.PI;
+    const sin = Math.sin(state.doublerPhase);
+    // The two sides drift in opposite directions: slightly sharp on one, flat on the other.
+    left += delayRead(doubler, state.doublerBaseL + sin * state.doublerDepth) * state.doublerMix;
+    right += delayRead(doubler, state.doublerBaseR - sin * state.doublerDepth) * state.doublerMix;
+  }
+
+  const echo = state.echoLine;
+  if (echo) {
+    const delay = Math.min(echo.buffer.length - 2, (state.echoSongFrames * 100) / Math.max(ECHO_MIN_SPEED, speed));
+    const repeat = delayRead(echo, delay);
+    // Each repeat a little darker than the one before, like tape.
+    state.echoStore = repeat * (1 - state.echoDamp) + state.echoStore * state.echoDamp;
+    delayWrite(echo, x + state.echoStore * state.echoFeedback);
+    left += repeat * state.echoMix;
+    right += repeat * state.echoMix;
+    x += repeat * state.echoMix; // the reverb hears the echo too
+  }
+
   if (state.wet > 0) {
     const feed = x * 0.03; // Freeverb's fixed input gain, keeps the combs from overflowing
     let wl = 0;
@@ -216,8 +392,8 @@ export function processEffects(state: StemEffectState, input: number, out: Float
       wl = runAllpass(state.allpassL[i], wl);
       wr = runAllpass(state.allpassR[i], wr);
     }
-    left = x * state.dry + wl * state.wet;
-    right = x * state.dry + wr * state.wet;
+    left = left * state.dry + wl * state.wet;
+    right = right * state.dry + wr * state.wet;
   }
   out[0] = left;
   out[1] = right;
