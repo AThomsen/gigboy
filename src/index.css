@@ -4728,6 +4728,17 @@ input, select, textarea { font: inherit; color: var(--text); }
   flex-wrap: nowrap;
   justify-content: space-between;
 }
+/* A long stems card (many tracks, a part's settings open) is taller than a phone screen: play,
+   time, speed and pitch stay at the top of the screen while you scroll through it. */
+.song-toolbar-tools-grid:not(.song-toolbar-tools-grid--floating) .song-toolbar-tool-card--stems .stems-transport {
+  position: sticky;
+  top: calc(var(--topbar-height) + var(--safe-top));
+  z-index: 5;
+  margin-inline: calc(-1 * var(--space-sm));
+  padding: var(--space-xs) var(--space-sm);
+  background: color-mix(in srgb, var(--song-header-accent) 8%, var(--song-item-bg));
+  border-radius: var(--radius-sm);
+}
 .stems-transport > fieldset.stems-tempo-controls {
   display: flex;
   flex-wrap: nowrap;
