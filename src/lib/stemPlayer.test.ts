@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { MixerCommand, MixerReport } from './stems/stemMixer.worklet';
 
 const fake = vi.hoisted(() => ({
@@ -352,6 +352,49 @@ describe('StemPlayer coordinator', () => {
     expect(contexts).toHaveLength(1);
     player.dispose();
     vi.useRealTimers();
+  });
+
+  it('suspends the AudioContext a while after pausing, and resumes the same one on play', async () => {
+    const contexts: Array<{ state: string; onstatechange: null | (() => void); suspend: () => Promise<void>; resume: () => Promise<void> }> = [];
+    vi.stubGlobal('AudioContext', function FakeAudioContext() {
+      const ctx = {
+        ...fake.ctx,
+        state: 'running',
+        onstatechange: null as null | (() => void),
+        suspend: vi.fn(async () => { ctx.state = 'suspended'; ctx.onstatechange?.(); }),
+        resume: vi.fn(async () => { ctx.state = 'running'; ctx.onstatechange?.(); }),
+        createMediaStreamSource: () => ({ connect() {}, disconnect() {} }),
+      };
+      contexts.push(ctx);
+      return ctx;
+    });
+    fake.infos = { a: { sampleRate: 44100, channels: 2, totalSamples: chunk * 10, format: 'mp3' } };
+    const player = new StemPlayer();
+    await player.load([{ id: 'a', url: '/a' }]);
+    player.play();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    onTestFinished(() => { vi.useRealTimers(); });
+    player.pause();
+    vi.advanceTimersByTime(4000);
+    expect(contexts[0].suspend).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1500);
+    expect(contexts[0].suspend).toHaveBeenCalledTimes(1);
+    await Promise.resolve();
+    expect(contexts[0].state).toBe('suspended');
+
+    player.play();
+    expect(contexts).toHaveLength(1);
+    expect(contexts[0].resume).toHaveBeenCalled();
+    await Promise.resolve();
+    expect(player.isPlaying).toBe(true);
+    expect(last(sent('play'))).toBeTruthy();
+
+    // Not while the microphone is armed.
+    player.pause();
+    player.armRecording({} as MediaStream);
+    vi.advanceTimersByTime(10000);
+    expect(contexts[0].suspend).toHaveBeenCalledTimes(1);
+    player.dispose();
   });
 
   it('keeps the loop start decoded while an A–B loop is on', async () => {

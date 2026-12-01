@@ -65,6 +65,11 @@ const STALL_MS = 1500;
 const PLAY_STALL_MS = 500;
 /** How often (ms) the clock is sampled while paused and on screen. */
 const IDLE_SAMPLE_MS = 250;
+/**
+ * Paused this long (ms), the AudioContext is suspended: a running context keeps the audio
+ * hardware, the mixer and the pitch shifters working on silence, which drains a phone's battery.
+ */
+const IDLE_SUSPEND_MS = 5000;
 /** Decode failures in a row after which a stem is dropped, so the others keep playing. */
 const MAX_DECODE_FAILURES = 3;
 
@@ -338,12 +343,15 @@ export class StemPlayer {
     this.connectMic();
 
     this.contextRan = ctx.state === 'running';
-    this.startIdleSampling();
+    if (!this.playing) this.goIdle();
     let lastState = ctx.state;
     ctx.onstatechange = () => {
       if (ctx.state === 'running') this.contextRan = true;
+      // Our own idle suspend landing just after a play tap isn't an interruption: play resumes it.
+      const ours = ctx.state === 'suspended' && this.idleSuspending === ctx;
+      if (ctx.state !== 'suspended') this.idleSuspending = null;
       // iOS interrupts audio for calls, Siri, other apps: show it as paused.
-      if (lastState === 'running' && ctx.state !== 'running' && this.playing) this.pause();
+      if (lastState === 'running' && ctx.state !== 'running' && this.playing && !ours) this.pause();
       lastState = ctx.state;
     };
 
@@ -392,6 +400,8 @@ export class StemPlayer {
     for (const lane of this.lanes.values()) lane.resident.clear();
     this.contextRan = false;
     this.clock = null;
+    this.suspendedIdle = null;
+    this.idleSuspending = null;
 
     const ctx = createAudioContext(this.stemRate);
     this.ctx = ctx;
@@ -637,6 +647,7 @@ export class StemPlayer {
     setAudioSessionType('play-and-record');
     this.mic = { stream, source: null, analyser: null };
     this.connectMic();
+    this.wakeIdle(); // the input meter needs a running context
   }
 
   disarmRecording(): void {
@@ -647,6 +658,7 @@ export class StemPlayer {
     this.mic = null;
     this.captured = null;
     setAudioSessionType('playback');
+    if (!this.playing) this.goIdle();
   }
 
   get armed(): boolean {
@@ -760,7 +772,16 @@ export class StemPlayer {
     if (restart) this.setLocalPosition(0);
     this.playing = true;
     this.transport.onPlayingChange?.(true);
-    if (this.contextRan && (ctx.state !== 'running' || this.isStalled(ctx, PLAY_STALL_MS))) {
+    this.stopIdle();
+    if (this.suspendedIdle === ctx && (ctx.state === 'suspended' || ctx.state === 'running')) {
+      // Suspended by us while paused: resume it. If iOS won't let it run again (another app took
+      // the audio meanwhile), the clock watch pauses within STALL_MS and the next tap replaces it.
+      this.suspendedIdle = null;
+      this.clock = null;
+      void ctx.resume().catch(() => {});
+      this.send({ type: 'play' });
+      if (restart) this.refill();
+    } else if (this.contextRan && (ctx.state !== 'running' || this.isStalled(ctx, PLAY_STALL_MS))) {
       // It ran before and has stopped since: suspended in the background, interrupted by another
       // app, or stopped by iOS while the screen was locked (still claiming to be running, with a
       // frozen clock). A new context starts reliably; resuming this one doesn't on iOS.
@@ -781,6 +802,7 @@ export class StemPlayer {
     this.setLocalPosition(position);
     this.setBuffering(false);
     this.stopTicking();
+    this.goIdle();
     this.transport.onPlayingChange?.(false);
   }
 
@@ -812,8 +834,7 @@ export class StemPlayer {
   /** Stops playback, closes the AudioContext and the decoder, and drops all decoded audio. */
   dispose(): void {
     this.disposed = true;
-    if (this.idleSampler !== null) clearInterval(this.idleSampler);
-    this.idleSampler = null;
+    this.stopIdle();
     this.playing = false;
     this.stopTicking();
     if (this.bufferingTimer) clearTimeout(this.bufferingTimer);
@@ -836,6 +857,11 @@ export class StemPlayer {
   /** When the current context's clock last moved, while playing. */
   private clock: { ctx: AudioContext; time: number; since: number } | null = null;
   private idleSampler: ReturnType<typeof setInterval> | null = null;
+  private idleSuspendTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The context this player suspended while paused; play resumes it rather than replacing it. */
+  private suspendedIdle: AudioContext | null = null;
+  /** Set from the idle suspend until the context next changes state to something else. */
+  private idleSuspending: AudioContext | null = null;
   /** A context whose clock stopped while playing; the next play replaces it. */
   private stalled: AudioContext | null = null;
 
@@ -884,6 +910,7 @@ export class StemPlayer {
     if (report.ended && this.playing) {
       this.playing = false;
       this.stopTicking();
+      this.goIdle();
       this.setBuffering(false);
       this.transport.onPlayingChange?.(false);
       this.transport.onPosition?.(this.duration);
@@ -1018,11 +1045,46 @@ export class StemPlayer {
    * While paused and on screen, keeps the clock sample fresh, so a play tap can tell a context
    * that stopped while paused (another app took the audio) from one that is still running.
    */
-  private startIdleSampling(): void {
-    if (this.idleSampler !== null || typeof setInterval !== 'function') return;
-    this.idleSampler = setInterval(() => {
-      if (!this.playing && (typeof document === 'undefined' || document.visibilityState === 'visible')) this.sampleClock();
-    }, IDLE_SAMPLE_MS);
+  private goIdle(): void {
+    if (this.disposed) return;
+    if (this.idleSampler === null && typeof setInterval === 'function') {
+      this.idleSampler = setInterval(() => {
+        if (!this.playing && (typeof document === 'undefined' || document.visibilityState === 'visible')) this.sampleClock();
+      }, IDLE_SAMPLE_MS);
+    }
+    if (this.idleSuspendTimer !== null) clearTimeout(this.idleSuspendTimer);
+    this.idleSuspendTimer = setTimeout(() => {
+      this.idleSuspendTimer = null;
+      this.suspendIdle();
+    }, IDLE_SUSPEND_MS);
+  }
+
+  /** Suspends the context while paused, unless the microphone is in use. */
+  private suspendIdle(): void {
+    const ctx = this.ctx;
+    if (!ctx || this.disposed || this.playing || this.mic || this.measuring || ctx.state !== 'running') return;
+    if (this.idleSampler !== null) clearInterval(this.idleSampler);
+    this.idleSampler = null;
+    this.suspendedIdle = ctx;
+    this.idleSuspending = ctx;
+    void ctx.suspend().catch(() => {});
+  }
+
+  private stopIdle(): void {
+    if (this.idleSampler !== null) clearInterval(this.idleSampler);
+    this.idleSampler = null;
+    if (this.idleSuspendTimer !== null) clearTimeout(this.idleSuspendTimer);
+    this.idleSuspendTimer = null;
+  }
+
+  /** Resumes a context suspended while paused, without playing (for the microphone meter). */
+  private wakeIdle(): void {
+    const ctx = this.ctx;
+    if (!ctx || this.suspendedIdle !== ctx) return;
+    this.suspendedIdle = null;
+    this.clock = null;
+    void ctx.resume().catch(() => {});
+    if (!this.playing) this.goIdle();
   }
 
   /** While playing: notes when the clock last moved, and pauses once it has stood still too long. */
