@@ -373,7 +373,7 @@ export const songStems = pgTable(
     /** Playback gain (dB) that normalizes a recorded part; the stored audio is untouched. */
     gainDb: real('gain_db').notNull().default(0),
     /** Effects the owner set on a recorded part (src/lib/stems/stemEffects.ts), heard by everyone. */
-    effects: jsonb('effects').$type<{ popFilter?: boolean; deEsser?: number; compressor?: number; reverb?: number }>(),
+    effects: jsonb('effects').$type<{ popFilter?: boolean; gate?: number; tone?: number; deEsser?: number; compressor?: number; doubler?: number; echo?: number; reverb?: number }>(),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [

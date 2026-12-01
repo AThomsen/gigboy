@@ -95,17 +95,18 @@ export function songStemToApi(row: SongStemRow, urlBase: string, uploader?: Stem
 }
 
 /** Clamps a recorded part's effects to their ranges; all off (or invalid) becomes null. */
-export function parseStemEffects(raw: unknown): { popFilter?: boolean; deEsser?: number; compressor?: number; reverb?: number } | null {
+const STEM_EFFECT_AMOUNTS = ['gate', 'deEsser', 'compressor', 'doubler', 'echo', 'reverb'] as const;
+
+/** A recorded part's effects (see src/lib/stems/stemEffects.ts): amounts 0–1, tone −1–1. */
+export type StemEffects = { popFilter?: boolean; tone?: number } & Partial<Record<(typeof STEM_EFFECT_AMOUNTS)[number], number>>;
+
+export function parseStemEffects(raw: unknown): StemEffects | null {
   if (!raw || typeof raw !== 'object') return null;
   const value = raw as Record<string, unknown>;
-  const amount = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(Math.min(1, Math.max(0, v)) * 100) / 100 : 0);
-  const effects = {
-    popFilter: value.popFilter === true,
-    deEsser: amount(value.deEsser),
-    compressor: amount(value.compressor),
-    reverb: amount(value.reverb),
-  };
-  return effects.popFilter || effects.deEsser > 0 || effects.compressor > 0 || effects.reverb > 0 ? effects : null;
+  const amount = (v: unknown, min = 0) => (typeof v === 'number' && Number.isFinite(v) ? Math.round(Math.min(1, Math.max(min, v)) * 100) / 100 : 0);
+  const effects: StemEffects = { popFilter: value.popFilter === true, tone: amount(value.tone, -1) };
+  for (const key of STEM_EFFECT_AMOUNTS) effects[key] = amount(value[key]);
+  return effects.popFilter || effects.tone !== 0 || STEM_EFFECT_AMOUNTS.some((key) => (effects[key] ?? 0) > 0) ? effects : null;
 }
 
 /** Trims a free-text label; empty becomes null. */

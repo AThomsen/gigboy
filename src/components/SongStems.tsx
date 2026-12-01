@@ -23,6 +23,8 @@ interface Props {
   canEdit: boolean;
   /** The song's key, to name the key the stems are transposed to. */
   songKey?: string;
+  /** The song's tempo (BPM), which the echo effect on recorded parts follows. */
+  songTempo?: number;
   /** The chord chart's current transpose, offered as a one-tap pitch for the stems. */
   chartTranspose?: number;
 }
@@ -158,8 +160,13 @@ function effectsSummary(effects: StemEffectSettings | undefined): string {
   if (!effects || !hasEffects(effects)) return '';
   return [
     effects.popFilter && 'pop filter',
+    (effects.gate ?? 0) > 0 && 'noise gate',
+    (effects.tone ?? 0) > 0 && 'brighter',
+    (effects.tone ?? 0) < 0 && 'darker',
     (effects.deEsser ?? 0) > 0 && 'S filter',
     (effects.compressor ?? 0) > 0 && 'compressor',
+    (effects.doubler ?? 0) > 0 && 'doubler',
+    (effects.echo ?? 0) > 0 && 'echo',
     (effects.reverb ?? 0) > 0 && 'reverb',
   ].filter(Boolean).join(', ');
 }
@@ -187,18 +194,23 @@ function EffectsEditor({
     if (commit) onCommit(next);
   };
   const commit = () => onCommit(draftRef.current);
-  const slider = (key: 'deEsser' | 'compressor' | 'reverb', label: string) => {
+  const slider = (key: 'gate' | 'tone' | 'deEsser' | 'compressor' | 'doubler' | 'echo' | 'reverb', label: string, title: string) => {
     const value = Math.round((draft[key] ?? 0) * 100);
+    const bipolar = key === 'tone';
+    const shown = value === 0
+      ? (bipolar ? 'as recorded' : 'off')
+      : bipolar ? `${value > 0 ? 'brighter' : 'darker'} ${Math.abs(value)}%` : `${value}%`;
     return (
-      <label className="stems-rec-nudge">
-        <span className="stems-hint">{label} {value > 0 ? `${value}%` : 'off'}</span>
+      <label className="stems-rec-nudge" title={title}>
+        <span className="stems-hint">{label} {shown}</span>
         <input
           type="range"
-          min={0}
+          min={bipolar ? -100 : 0}
           max={100}
           step={1}
           value={value}
           onChange={(e) => change({ [key]: Number(e.target.value) / 100 })}
+          onDoubleClick={() => change({ [key]: bipolar ? 0 : 0.5 }, true)}
           onPointerUp={commit}
           onKeyUp={commit}
           onBlur={commit}
@@ -221,9 +233,13 @@ function EffectsEditor({
           Pop filter
         </button>
       </div>
-      {slider('deEsser', 'S filter')}
-      {slider('compressor', 'Compressor')}
-      {slider('reverb', 'Reverb')}
+      {slider('gate', 'Noise gate', 'Turns the part down between phrases, where the mic only hears the band and the room')}
+      {slider('tone', 'Tone', 'Darker or brighter; brighter also takes out some boxiness')}
+      {slider('deEsser', 'S filter', 'Tames sharp s and t sounds')}
+      {slider('compressor', 'Compressor', 'Evens out loud and quiet, and makes the part louder')}
+      {slider('doubler', 'Doubler', 'A second voice on each side, so one voice sounds like two (good for backing vocals)')}
+      {slider('echo', 'Echo', 'Repeats the part on the beat, when the song has a tempo; slows and speeds up with the song')}
+      {slider('reverb', 'Reverb', 'Puts the part in a room')}
     </div>
   );
 }
@@ -392,7 +408,7 @@ function WaveformPath({ bars }: { bars: number[] }) {
   );
 }
 
-export default function SongStems({ songId, stemsState, canEdit, songKey, chartTranspose = 0 }: Props) {
+export default function SongStems({ songId, stemsState, canEdit, songKey, songTempo, chartTranspose = 0 }: Props) {
   const { stems, loading, progress, error, importStems, deleteStem, deleteAllStems, saveRecordedStem, updateStem } = stemsState;
   const { user } = useAuth();
   const rootRef = useRef<HTMLDivElement>(null);
@@ -553,6 +569,10 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, chartT
     playerRef.current?.setSpeed(speed / 100);
     playerRef.current?.setTranspose(transpose);
   }, [speed, transpose, duration]);
+
+  useEffect(() => {
+    playerRef.current?.setTempo(songTempo);
+  }, [songTempo, duration]);
 
   const loop = markerA !== null && markerB !== null ? normalizeLoop(markerA, markerB, duration) : null;
   // A loop is only kept once both ends are set; a lone keyboard marker isn't worth remembering.

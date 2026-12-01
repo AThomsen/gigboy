@@ -215,6 +215,7 @@ export class StemPlayer {
   private retryTimer: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
   private speedPercent = 100;
+  private bpm: number | null = null;
   private masterVolume = 1;
   /** Whether the current AudioContext has been running (so a stop since is an interruption). */
   private contextRan = false;
@@ -356,6 +357,7 @@ export class StemPlayer {
     };
 
     const gains = effectiveGains(this.mix);
+    this.send({ type: 'tempo', bpm: this.bpm }); // before the stems, so their echo starts on the beat
     this.send({
       type: 'config',
       chunkSize: this.chunkSize,
@@ -571,6 +573,14 @@ export class StemPlayer {
     if (!lane) return;
     lane.effects = effects;
     this.send({ type: 'effects', stemId: id, effects });
+  }
+
+  /** The song's tempo (beats per minute), which the echo on recorded parts follows. */
+  setTempo(bpm: number | null | undefined): void {
+    const value = bpm && Number.isFinite(bpm) && bpm > 0 ? bpm : null;
+    if (value === this.bpm) return;
+    this.bpm = value;
+    this.send({ type: 'tempo', bpm: value });
   }
 
   /** The rate stems play at: in-memory audio for `addLocalStem` must be at this rate. */

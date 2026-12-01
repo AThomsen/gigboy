@@ -197,7 +197,7 @@ export function renderBlock(state: MixState, left: Float32Array, right: Float32A
       }
       if (stem.fx) {
         // Runs every frame, also past the part's end, so the reverb tail rings out.
-        processEffects(stem.fx, (sl + sr) * 0.5 * (stem.preGain ?? 1), state.fxOut);
+        processEffects(stem.fx, (sl + sr) * 0.5 * (stem.preGain ?? 1), state.fxOut, state.speed);
         sl = state.fxOut[0];
         sr = state.fxOut[1];
       }
