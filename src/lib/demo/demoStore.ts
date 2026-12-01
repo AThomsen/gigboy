@@ -38,7 +38,7 @@ import {
 import type { BandLogoAsset } from '../bandLogos';
 import type { SongRecording } from '../songRecordings';
 import { BREAK_ID_PREFIX } from '../setlistBreaks';
-import type { RecordedStemMeta, RecordedStemPatch, SongStem } from '../songStems';
+import type { RecordedAudioMeta, RecordedStemMeta, RecordedStemPatch, SongStem } from '../songStems';
 
 const STORAGE_KEY = 'gigboy-demo-store';
 /** Bump when the seeded sample data changes, so returning visitors get the new content. */
@@ -1376,6 +1376,16 @@ export function addRecordedStem(bandId: string, songId: string, blob: Blob, meta
     ...meta,
   };
   state.stems[songId] = [...(state.stems[songId] ?? []), stem];
+  persist();
+  return stem;
+}
+
+export function replaceRecordedStemAudio(bandId: string, songId: string, stemId: string, blob: Blob, meta: RecordedAudioMeta): SongStem {
+  assertBand(bandId);
+  const stem = (state.stems[songId] ?? []).find((s) => s.id === stemId);
+  if (!stem) throw new Error('Stem not found.');
+  URL.revokeObjectURL(stem.downloadUrl);
+  Object.assign(stem, { ...meta, downloadUrl: URL.createObjectURL(blob), sizeBytes: blob.size, createdAt: now() });
   persist();
   return stem;
 }

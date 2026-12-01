@@ -116,6 +116,56 @@ export function normalizationGainDb(pcm: Float32Array): number {
   return Math.round(Math.min(40, Math.max(-24, gain)) * 10) / 10;
 }
 
+/** Highest gain (dB) that keeps the loudest peak of `pcm` under the ceiling. */
+export function peakLimitGainDb(pcm: Float32Array): number {
+  let peak = 0;
+  for (let i = 0; i < pcm.length; i++) {
+    const a = Math.abs(pcm[i]);
+    if (a > peak) peak = a;
+  }
+  return peak > 0 ? Math.round((NORMALIZE_PEAK_CEILING_DB - 20 * Math.log10(peak)) * 10) / 10 : 40;
+}
+
+/** Length (seconds) of the crossfades at each end of a replaced section. */
+export const SPLICE_FADE_SECONDS = 0.02;
+
+/**
+ * Replaces song samples [from, to) of a recorded part with a new take (both in song samples at
+ * the same rate, the take covering a little either side of the section). Equal-power crossfades
+ * of `fade` samples centred on each edge hide the joins. The result spans the old part and the
+ * section; a gap between them is silence.
+ */
+export function spliceTake(options: {
+  old: Float32Array;
+  oldStart: number;
+  take: Float32Array;
+  takeStart: number;
+  from: number;
+  to: number;
+  fade: number;
+}): { pcm: Float32Array; startSample: number } {
+  const { old, oldStart, take, takeStart, fade } = options;
+  const from = Math.round(options.from);
+  const to = Math.max(from, Math.round(options.to));
+  const start = Math.min(oldStart, from);
+  const end = Math.max(oldStart + old.length, to);
+  const pcm = new Float32Array(end - start);
+  pcm.set(old, oldStart - start);
+  const half = Math.max(1, Math.floor(fade / 2));
+  const oldAt = (t: number) => (t >= oldStart && t < oldStart + old.length ? old[t - oldStart] : 0);
+  const takeAt = (t: number) => (t >= takeStart && t < takeStart + take.length ? take[t - takeStart] : 0);
+  for (let t = Math.max(start, from - half); t < Math.min(end, to + half); t++) {
+    // 0 → 1 over the fade in, 1 → 0 over the fade out (the section may be shorter than a fade).
+    const fadeIn = Math.min(1, Math.max(0, (t - (from - half)) / (2 * half)));
+    const fadeOut = Math.min(1, Math.max(0, ((to + half) - t) / (2 * half)));
+    const w = Math.min(fadeIn, fadeOut);
+    const newGain = Math.sin((w * Math.PI) / 2);
+    const oldGain = Math.cos((w * Math.PI) / 2);
+    pcm[t - start] = oldAt(t) * oldGain + takeAt(t) * newGain;
+  }
+  return { pcm, startSample: start };
+}
+
 export function dbToGain(db: number): number {
   return Math.pow(10, db / 20);
 }

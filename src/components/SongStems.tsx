@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
-import { Lock, Mic, Minus, Pause, Play, Plus, Repeat, Trash2, Upload, Users, X } from 'lucide-react';
+import { Lock, Mic, Minus, Pause, Play, Plus, Repeat, Trash2, Upload, Users, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { isRecordedStem, stemStartSeconds, type RecordedStemPatch, type SongStem } from '../lib/songStems';
 import type { SongStemsState } from '../hooks/useSongStems';
 import { NUDGE_RANGE_MS, TAKE_STEM_ID, useStemRecording } from '../hooks/useStemRecording';
 import { useAuth } from '../context/AuthContext';
 import StemRecordPanel from './StemRecordPanel';
+import { DetailWave } from './StemWaveDetail';
+import { DETAIL_MAX_VIEW_SECONDS, useWaveDetail } from '../hooks/useWaveDetail';
 import HoldPicker from './HoldPicker';
 import { hasEffects, sanitizeEffects, type StemEffectSettings } from '../lib/stems/stemEffects';
 import { useScreenWakeLock } from '../hooks/useScreenWakeLock';
@@ -42,6 +44,10 @@ const COARSE_POINTER = typeof window !== 'undefined' && window.matchMedia?.('(po
 const DRAG_THRESHOLD_PX = 6;
 /** How close (px) to a loop edge a drag must start to move that edge instead of drawing a new loop. */
 const EDGE_GRAB_PX = 12;
+/** Shortest stretch of the song the lanes zoom in to (seconds). */
+const MIN_VIEW_SECONDS = 2;
+/** Each zoom step halves (or doubles) the seconds in view. */
+const ZOOM_STEP = 2;
 
 /** A track's mix as saved, tied to the upload it was set for. */
 interface SavedLane {
@@ -409,7 +415,7 @@ function WaveformPath({ bars }: { bars: number[] }) {
 }
 
 export default function SongStems({ songId, stemsState, canEdit, songKey, songTempo, chartTranspose = 0 }: Props) {
-  const { stems, loading, progress, error, importStems, deleteStem, deleteAllStems, saveRecordedStem, updateStem } = stemsState;
+  const { stems, loading, progress, error, importStems, deleteStem, deleteAllStems, saveRecordedStem, replaceStemAudio, updateStem } = stemsState;
   const { user } = useAuth();
   const rootRef = useRef<HTMLDivElement>(null);
   const timeRef = useRef<HTMLSpanElement>(null);
@@ -435,7 +441,11 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, songTe
   const [speed, setSpeed] = useState(initialSettings.speed);
   const [transpose, setTranspose] = useState(initialSettings.transpose);
   const durationRef = useRef(0);
-  const closeRecordingRef = useRef<() => void>(() => {});
+  /** The lanes' view of the song: `zoom` times the whole song's width, from `viewStart` seconds. */
+  const [zoom, setZoom] = useState(1);
+  const [viewStart, setViewStart] = useState(0);
+  const viewRef = useRef({ zoom: 1, viewStart: 0 });
+  viewRef.current = { zoom, viewStart };  const closeRecordingRef = useRef<() => void>(() => {});
   const pitchOptions = useMemo(
     () => Array.from({ length: MAX_TRANSPOSE * 2 + 1 }, (_, i) => i - MAX_TRANSPOSE).map((value) => ({ value, label: pitchShortLabel(value, songKey) })),
     [songKey],
@@ -446,6 +456,7 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, songTe
     speed,
     defaultLabel: `${user?.fullName || user?.username || 'My'}'s part`,
     saveRecordedStem,
+    replaceStemAudio,
   });
   closeRecordingRef.current = recording.close;
   const [takeLane, setTakeLane] = useState<LaneMix>({ id: TAKE_STEM_ID, volume: 1, muted: false, solo: false });
@@ -462,6 +473,16 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, songTe
     const total = durationRef.current;
     rootRef.current?.style.setProperty('--stems-progress', String(total > 0 ? Math.min(1, seconds / total) : 0));
     if (timeRef.current) timeRef.current.textContent = formatTime(seconds);
+    // Zoomed in, the view turns the page when the playhead runs off it (or a seek lands outside).
+    const { zoom: z, viewStart: start } = viewRef.current;
+    if (z > 1 && total > 0) {
+      const length = total / z;
+      if (seconds < start || seconds > start + length) {
+        const next = Math.min(Math.max(0, seconds - length * 0.1), total - length);
+        viewRef.current = { zoom: z, viewStart: next };
+        setViewStart(next);
+      }
+    }
   }, []);
 
   // Reload the player whenever the set of stems (or a replaced stem's file) changes.
@@ -536,6 +557,8 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, songTe
         const saved = savedLanes[stem.id];
         next[stem.id] =
           kept?.version === stem.createdAt ? kept
+          // A recorded part with a section replaced is the same part: keep its volume and mute.
+          : kept && isRecordedStem(stem) ? { ...kept, version: stem.createdAt }
           : saved?.version === stem.createdAt ? { id: stem.id, ...saved }
           : defaultMix(stem);
       }
@@ -621,10 +644,51 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, songTe
   const timeAt = (clientX: number, rect: DOMRect) =>
     rect.width > 0 ? Math.min(1, Math.max(0, (clientX - rect.left) / rect.width)) * duration : 0;
 
+  // Zoom: the lanes show duration / zoom seconds from viewStart; the seek bar always the whole song.
+  const maxZoom = Math.max(1, duration / MIN_VIEW_SECONDS);
+  const viewLength = duration > 0 ? duration / zoom : 0;
+  const setView = (nextZoom: number, center: number) => {
+    const z = Math.min(maxZoom, Math.max(1, nextZoom));
+    const length = duration / z;
+    const start = z <= 1 ? 0 : Math.min(Math.max(0, center - length / 2), duration - length);
+    viewRef.current = { zoom: z, viewStart: start };
+    setZoom(z);
+    setViewStart(start);
+  };
+  /** Zooms around the playhead when it's in view, else around the middle of the view. */
+  const zoomBy = (factor: number) => {
+    const position = playerRef.current?.position ?? 0;
+    const inView = position >= viewStart && position <= viewStart + viewLength;
+    setView(zoom * factor, inView ? position : viewStart + viewLength / 2);
+  };
+  const panBy = (seconds: number) => {
+    if (zoom <= 1) return;
+    const start = Math.min(Math.max(0, viewStart + seconds), duration - viewLength);
+    viewRef.current = { zoom, viewStart: start };
+    setViewStart(start);
+  };
+  // Trackpads and Shift+wheel pan a zoomed view; Ctrl+wheel (and pinch on a trackpad) zooms.
+  const handleLanesWheel = (event: WheelEvent, lanesEl: HTMLElement) => {
+    if (!ready) return;
+    if (event.ctrlKey) {
+      event.preventDefault();
+      zoomBy(event.deltaY < 0 ? 1.25 : 0.8);
+      return;
+    }
+    if (zoom <= 1) return;
+    const dx = event.shiftKey ? event.deltaY : event.deltaX;
+    if (Math.abs(dx) < 1 || (!event.shiftKey && Math.abs(event.deltaX) < Math.abs(event.deltaY))) return;
+    event.preventDefault();
+    const width = lanesEl.getBoundingClientRect().width || 1;
+    panBy((dx / width) * viewLength);
+  };
+
   // Tap a waveform to seek; drag across it to select a loop (or drag a loop edge to adjust it).
   const handleWavePointerDown = (event: ReactPointerEvent<HTMLElement>) => {
     if (!ready || recLocked || event.button !== 0) return;
-    const rect = event.currentTarget.getBoundingClientRect();
+    // In a zoomed lane the timeline is the wider element inside it.
+    const timeline = event.currentTarget.querySelector<HTMLElement>(':scope > .stems-zoom') ?? event.currentTarget;
+    const rect = timeline.getBoundingClientRect();
     if (rect.width <= 0) return;
     const x = event.clientX - rect.left;
     const edgeX = (t: number) => (t / duration) * rect.width;
@@ -677,6 +741,18 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, songTe
     onPointerUp: handleWavePointerUp,
     onPointerCancel: handleWavePointerCancel,
   };
+
+  // A native listener: React's wheel handlers are passive and can't keep the page from scrolling.
+  const wheelRef = useRef(handleLanesWheel);
+  wheelRef.current = handleLanesWheel;
+  const lanesRef = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    const el = lanesRef.current;
+    if (!el) return;
+    const onWheel = (event: WheelEvent) => wheelRef.current(event, el);
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, [ready]);
 
   const handleSeekKey = (event: KeyboardEvent<HTMLDivElement>) => {
     if (recLocked) return;
@@ -779,6 +855,39 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, songTe
     </div>
   );
 
+  // Clamped here too: a reload can change the length under a zoomed view.
+  const shownViewStart = zoom > 1 ? Math.min(Math.max(0, viewStart), Math.max(0, duration - viewLength)) : 0;
+  const detailOn = ready && zoom > 1 && viewLength <= DETAIL_MAX_VIEW_SECONDS;
+  const take = recording.take;
+  const detailLanes = useMemo(
+    () => [
+      ...stems.map((stem) => ({ id: stem.id, version: stem.downloadUrl })),
+      ...(take ? [{ id: TAKE_STEM_ID, version: `${take.startSample}:${take.pcm.length}:${take.nudgeMs}` }] : []),
+    ],
+    [stems, take],
+  );
+  const detailFor = useWaveDetail(playerRef, detailLanes, { start: shownViewStart, end: shownViewStart + viewLength }, detailOn);
+  const zoomStyle = { '--stems-zoom': zoom, '--stems-offset': duration > 0 ? shownViewStart / duration : 0 } as CSSProperties;
+  const detail = (id: string, linear: boolean) =>
+    detailFor(id).map((chunk) => <DetailWave key={chunk.start} chunk={chunk} duration={duration} linear={linear} />);
+
+  // Your recorded parts, whose sections you can record again.
+  const ownParts = stems
+    .filter((stem) => isRecordedStem(stem) && Boolean(user) && stem.uploader?.id === user?.id && !failedIds.includes(stem.id))
+    .map((stem) => ({ stem, title: stemTitle(stem) }));
+  // A section chosen for recording follows the selection (and the part's latest settings).
+  const { punch, setPunch } = recording;
+  const punchIdle = recording.phase === 'off' || recording.phase === 'armed';
+  useEffect(() => {
+    if (!punch || !punchIdle) return;
+    const stem = stems.find((s) => s.id === punch.stem.id);
+    if (!loop || !stem) {
+      setPunch(null);
+      return;
+    }
+    if (loop.start !== punch.from || loop.end !== punch.to || stem !== punch.stem) setPunch({ stem, from: loop.start, to: loop.end });
+  }, [punch, punchIdle, loop?.start, loop?.end, stems, setPunch]); // eslint-disable-line react-hooks/exhaustive-deps
+
   if (loading && stems.length === 0) {
     return <div className="song-stems"><p className="stems-hint">Loading stems…</p></div>;
   }
@@ -806,8 +915,9 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, songTe
   // A lone [ / ] marker from the keyboard, waiting for its partner.
   const pendingMarker = loop ? null : markerA ?? markerB;
 
+
   return (
-    <div className="song-stems" ref={rootRef}>
+    <div className={`song-stems${zoom > 1 ? ' song-stems--zoomed' : ''}${detailOn ? ' song-stems--detail' : ''}`} ref={rootRef} style={zoomStyle}>
       <div className="stems-transport">
         <div className="stems-play-group">
           <button
@@ -898,7 +1008,7 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, songTe
       </fieldset>
       </div>
       {/* Loop and match-chords: a small row of their own, only when there's something to show. */}
-      {(loop || (chartTranspose !== 0 && chartTranspose !== transpose && Math.abs(chartTranspose) <= MAX_TRANSPOSE)) && (
+      {(ready || loop) && (
         <div className="stems-extras">
           {chartTranspose !== 0 && chartTranspose !== transpose && Math.abs(chartTranspose) <= MAX_TRANSPOSE && (
             <button type="button" className="stems-chip" onClick={() => setTranspose(chartTranspose)} disabled={recLocked}>
@@ -922,6 +1032,34 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, songTe
               </button>
             </div>
           ) : null}
+          {ready && (
+            <div className="stems-zoom-controls" role="group" aria-label="Zoom">
+              <button type="button" className="stems-chip stems-chip--quiet" onClick={() => zoomBy(1 / ZOOM_STEP)} disabled={zoom <= 1} aria-label="Zoom out">
+                <ZoomOut size={14} />
+              </button>
+              {zoom > 1 && (
+                <button type="button" className="stems-chip stems-chip--quiet" onClick={() => setView(1, 0)} title="Show the whole song">
+                  {Math.round(viewLength)} s
+                </button>
+              )}
+              <button type="button" className="stems-chip stems-chip--quiet" onClick={() => zoomBy(ZOOM_STEP)} disabled={zoom >= maxZoom} aria-label="Zoom in">
+                <ZoomIn size={14} />
+              </button>
+              {loop && (
+                <button
+                  type="button"
+                  className="stems-chip stems-chip--quiet"
+                  onClick={() => {
+                    const pad = (loop.end - loop.start) * 0.15 + 0.5;
+                    setView(duration / (loop.end - loop.start + 2 * pad), (loop.start + loop.end) / 2);
+                  }}
+                  title="Zoom to the selection"
+                >
+                  Fit selection
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -944,11 +1082,14 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, songTe
           <div className="stems-seek-marker" style={{ left: `${(pendingMarker / duration) * 100}%` }} />
         )}
         <div className="stems-seek-fill" />
+        {zoom > 1 && duration > 0 && (
+          <div className="stems-seek-view" style={{ left: `${(shownViewStart / duration) * 100}%`, width: `${(viewLength / duration) * 100}%` }} />
+        )}
         <div className="stems-playhead" />
       </div>
 
 
-      <ul className="stems-lanes">
+      <ul className="stems-lanes" ref={lanesRef}>
         {stems.map((stem) => {
           const lane = mix[stem.id] ?? defaultMix(stem);
           const failed = failedIds.includes(stem.id);
@@ -984,11 +1125,14 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, songTe
                   </p>
                 ) : (
                   <div className="stems-waveform" aria-hidden="true" {...waveHandlers}>
-                    <div className="stems-waveform-part" style={recorded ? partStyle(stemStartSeconds(stem), stem.durationMs / 1000, duration) : undefined}>
-                      {stem.waveformBars?.length ? <WaveformPath bars={stem.waveformBars} /> : <div className="stems-waveform-empty" />}
+                    <div className="stems-zoom">
+                      <div className="stems-waveform-part" style={recorded ? partStyle(stemStartSeconds(stem), stem.durationMs / 1000, duration) : undefined}>
+                        {stem.waveformBars?.length ? <WaveformPath bars={stem.waveformBars} /> : <div className="stems-waveform-empty" />}
+                      </div>
+                      {detail(stem.id, recorded)}
+                      {loopRegion}
+                      <div className="stems-playhead" />
                     </div>
-                    {loopRegion}
-                    <div className="stems-playhead" />
                   </div>
                 )}
               </div>
@@ -1031,8 +1175,7 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, songTe
             </li>
           );
         })}
-        {recording.take && (() => {
-          const take = recording.take;
+        {take && (() => {
           const audible = anySolo ? takeLane.solo : !takeLane.muted;
           const start = take.startSample / take.sampleRate + take.nudgeMs / 1000;
           return (
@@ -1043,15 +1186,18 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, songTe
               <div className="stems-lane-main">
                 <span className="stems-lane-name">
                   <span className="stems-lane-dot" aria-hidden="true" />
-                  <span className="stems-lane-title">New take</span>
+                  <span className="stems-lane-title">{take.punch ? `${stemTitle(take.punch.stem)}, new` : 'New take'}</span>
                 </span>
                 <LaneToggles title="the new take" lane={takeLane} onChange={(patch) => setTakeLane((l) => ({ ...l, ...patch }))} />
                 <div className="stems-waveform" aria-hidden="true" {...waveHandlers}>
-                  <div className="stems-waveform-part" style={partStyle(start, take.pcm.length / take.sampleRate, duration)}>
-                    <WaveformPath bars={take.bars} />
+                  <div className="stems-zoom">
+                    <div className="stems-waveform-part" style={partStyle(take.punch ? take.startSample / take.sampleRate : start, take.pcm.length / take.sampleRate, duration)}>
+                      <WaveformPath bars={take.bars} />
+                    </div>
+                    {detail(TAKE_STEM_ID, true)}
+                    {loopRegion}
+                    <div className="stems-playhead" />
                   </div>
-                  {loopRegion}
-                  <div className="stems-playhead" />
                 </div>
               </div>
               <div className="stems-lane-more">
@@ -1064,7 +1210,15 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, songTe
       </ul>
 
       {/* Opens where "Record part" was tapped, right under the lanes, where the new take appears. */}
-      <StemRecordPanel recording={recording} playerRef={playerRef} speed={speed} playing={playing} />
+      <StemRecordPanel
+        recording={recording}
+        playerRef={playerRef}
+        speed={speed}
+        playing={playing}
+        transpose={transpose}
+        selection={loop}
+        ownParts={ownParts}
+      />
 
       {error && <p className="stems-error" role="alert">{error}</p>}
       {importControls}

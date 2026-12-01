@@ -29,6 +29,8 @@ export interface MixerStemConfig {
   baseGain?: number;
   /** A recorded part's effects. */
   effects?: StemEffectSettings | null;
+  /** Song samples [from, to) where the stem is silent. */
+  mute?: { from: number; to: number } | null;
 }
 
 export type MixerCommand =
@@ -36,6 +38,8 @@ export type MixerCommand =
   | { type: 'addStem'; stem: MixerStemConfig; totalSamples: number }
   /** Moves a stem in time (a sync nudge) or to another bus; its decoded chunks stay valid. */
   | { type: 'layout'; stemId: string; startSample: number; bus: number }
+  /** Silences a stem over song samples [from, to), or (null) hears it throughout again. */
+  | { type: 'mute'; stemId: string; window: { from: number; to: number } | null }
   /** Changes a recorded part's effects. */
   | { type: 'effects'; stemId: string; effects: StemEffectSettings | null }
   /** Starts or stops sending microphone input (tagged with song positions) back. */
@@ -145,6 +149,14 @@ class StemMixerProcessor extends AudioWorkletProcessor {
         }
         return;
       }
+      case 'mute': {
+        const stem = state.stems.get(cmd.stemId);
+        if (stem) {
+          stem.muteFrom = cmd.window?.from;
+          stem.muteTo = cmd.window?.to;
+        }
+        return;
+      }
       case 'effects': {
         const stem = state.stems.get(cmd.stemId);
         if (stem) this.applyEffects(cmd.stemId, stem, cmd.effects);
@@ -221,6 +233,8 @@ class StemMixerProcessor extends AudioWorkletProcessor {
       chunks: new Map(),
       gain: lane * base,
       targetGain: lane * base,
+      muteFrom: config.mute?.from,
+      muteTo: config.mute?.to,
     };
     setStem(state, config.id, stem);
     if (config.effects) this.applyEffects(config.id, stem, config.effects);

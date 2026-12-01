@@ -175,6 +175,10 @@ interface Lane {
   effects?: StemEffectSettings | null;
   /** In-memory audio (no decoder): chunks are cut from it. */
   local?: Float32Array[];
+  /** Song samples [from, to) where the lane is silent. */
+  mute?: { from: number; to: number } | null;
+  /** Waveform detail by chunk (see chunkPeaks). */
+  peaks?: Map<number, Promise<Float32Array | null>>;
 }
 
 function newLane(info: StreamInfo, extra: Partial<Lane> = {}): Lane {
@@ -187,6 +191,25 @@ function isResamplable(info: StreamInfo): boolean {
 }
 
 const CALIBRATION_ID = '__calibration';
+
+/** Resolution of waveform detail (chunkPeaks), in peaks per second. */
+export const PEAKS_PER_SECOND = 100;
+
+/** Peak of every 1/PEAKS_PER_SECOND s of `channels`, times `gain`, capped at 1. */
+export function chunkToPeaks(channels: Float32Array[], rate: number, gain = 1): Float32Array {
+  const length = channels[0]?.length ?? 0;
+  const per = rate / PEAKS_PER_SECOND;
+  const peaks = new Float32Array(Math.ceil(length / per));
+  for (const data of channels) {
+    for (let i = 0; i < length; i++) {
+      const bin = Math.floor(i / per);
+      const a = Math.abs(data[i]) * gain;
+      if (a > peaks[bin]) peaks[bin] = a;
+    }
+  }
+  for (let i = 0; i < peaks.length; i++) peaks[i] = Math.min(1, peaks[i]);
+  return peaks;
+}
 
 function createAudioContext(sampleRate: number): AudioContext {
   try {
@@ -564,7 +587,80 @@ export class StemPlayer {
       bus: lane.bus,
       baseGain: lane.baseGain,
       effects: lane.effects ?? null,
+      mute: lane.mute ?? null,
     };
+  }
+
+  /**
+   * Silences a stem over song time [from, to) seconds (null: heard throughout). For re-recording a
+   * section of a part: the old take is heard up to where the new one starts.
+   */
+  setMuteWindow(id: string, window: { from: number; to: number } | null): void {
+    const lane = this.lanes.get(id);
+    if (!lane) return;
+    const rate = this.stemRate;
+    lane.mute = window ? { from: Math.round(window.from * rate), to: Math.round(window.to * rate) } : null;
+    this.send({ type: 'mute', stemId: id, window: lane.mute });
+  }
+
+  /** Where a stem sits in the song, in seconds; null when there's no such stem. */
+  stemSpan(id: string): { startSeconds: number; seconds: number } | null {
+    const lane = this.lanes.get(id);
+    if (!lane) return null;
+    return { startSeconds: lane.startSample / this.stemRate, seconds: lane.info.totalSamples / this.stemRate };
+  }
+
+  /** Seconds of audio per decoded chunk (the unit chunkPeaks works in). */
+  get chunkSeconds(): number {
+    return CHUNK_SECONDS;
+  }
+
+  /** Decodes `count` of a stem's own samples from `from` (at the player's rate). */
+  private async decodeRange(id: string, lane: Lane, from: number, count: number): Promise<Float32Array[]> {
+    const length = Math.max(0, Math.min(count, lane.info.totalSamples - from));
+    if (lane.local) return lane.local.map((c) => c.slice(from, from + length));
+    if (!this.client) throw new Error('The stems are not loaded.');
+    return this.client.decode(id, from, length);
+  }
+
+  /** A stem's whole audio at the player's rate (mono parts have one channel), and where it starts. */
+  async decodeStem(id: string): Promise<{ channels: Float32Array[]; startSeconds: number }> {
+    const lane = this.lanes.get(id);
+    if (!lane) throw new Error('No such stem.');
+    const total = lane.info.totalSamples;
+    const channels = Array.from({ length: lane.info.channels }, () => new Float32Array(total));
+    for (let from = 0; from < total; from += this.chunkSize) {
+      const part = await this.decodeRange(id, lane, from, this.chunkSize);
+      part.forEach((data, c) => channels[c]?.set(data.subarray(0, total - from), from));
+    }
+    return { channels, startSeconds: lane.startSample / this.stemRate };
+  }
+
+  /** One waveform detail job at a time, so they never crowd out decoding for playback. */
+  private peakQueue: Promise<unknown> = Promise.resolve();
+
+  /**
+   * Waveform detail of chunk `index` of a stem: the peak (0–1, the part's gain applied) of every
+   * 1/PEAKS_PER_SECOND s. Decoded on demand for a zoomed-in view and kept; null if it fails.
+   */
+  chunkPeaks(id: string, index: number): Promise<Float32Array | null> {
+    const lane = this.lanes.get(id);
+    if (!lane || index < 0 || index * this.chunkSize >= lane.info.totalSamples) return Promise.resolve(null);
+    lane.peaks ??= new Map();
+    const cached = lane.peaks.get(index);
+    if (cached) return cached;
+    const job = this.peakQueue.then(async () => {
+      if (this.disposed || this.lanes.get(id) !== lane) return null;
+      const channels = await this.decodeRange(id, lane, index * this.chunkSize, this.chunkSize);
+      return chunkToPeaks(channels, this.stemRate, lane.baseGain);
+    }).catch((err: unknown) => {
+      console.warn(`[StemPlayer] No waveform detail for ${id} chunk ${index}:`, err);
+      lane.peaks?.delete(index);
+      return null;
+    });
+    this.peakQueue = job;
+    lane.peaks.set(index, job);
+    return job;
   }
 
   /** Changes a recorded part's effects while it plays. */
