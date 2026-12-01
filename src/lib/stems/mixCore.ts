@@ -32,6 +32,14 @@ export interface MixStem {
   fx?: StemEffectState | null;
   /** Gain before the effects (the part's normalisation), so their thresholds see a steady level. */
   preGain?: number;
+  /**
+   * Song samples [muteFrom, muteTo) where the stem is silent (a section being re-recorded, or the
+   * whole part while its replacement is reviewed). Before its effects, so a reverb tail rings on.
+   */
+  muteFrom?: number;
+  muteTo?: number;
+  /** Smoothed gain of the mute window (1 = heard), so it fades in a few ms instead of clicking. */
+  muteGain?: number;
 }
 
 /** Output buses the mixer renders: the main bus plus three for parts recorded at other transposes. */
@@ -194,6 +202,13 @@ export function renderBlock(state: MixState, left: Float32Array, right: Float32A
         const nr = stem.channels > 1 ? sampleAt(stem, chunkSize, p1, 1) : nl;
         sl += (nl - sl) * t;
         sr += (nr - sr) * t;
+      }
+      if (stem.muteTo !== undefined) {
+        const heard = p >= (stem.muteFrom ?? 0) && p < stem.muteTo ? 0 : 1;
+        const g = (stem.muteGain ?? 1) + (heard - (stem.muteGain ?? 1)) * smoothing;
+        stem.muteGain = Math.abs(g - heard) < 1e-6 ? heard : g;
+        sl *= stem.muteGain;
+        sr *= stem.muteGain;
       }
       if (stem.fx) {
         // Runs every frame, also past the part's end, so the reverb tail rings out.

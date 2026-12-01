@@ -4683,6 +4683,7 @@ input, select, textarea { font: inherit; color: var(--text); }
     min-width: 0;
   }
   .song-toolbar-tools-grid--floating .song-stems .stems-tempo-controls,
+  .song-toolbar-tools-grid--floating .song-stems .stems-extras,
   .song-toolbar-tools-grid--floating .song-stems .stems-lanes,
   .song-toolbar-tools-grid--floating .song-stems .stems-rec,
   .song-toolbar-tools-grid--floating .song-stems .stems-import {
@@ -5102,6 +5103,40 @@ input, select, textarea { font: inherit; color: var(--text); }
   cursor: pointer;
   touch-action: pan-y;
   user-select: none;
+  overflow: hidden;
+}
+/* The lane's song timeline: as wide as the zoom makes it, slid to the view's start. Everything
+   on it (waveform, loop, playhead) is placed in percent of the whole song. */
+.stems-zoom {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: calc(var(--stems-zoom, 1) * 100%);
+  transform: translateX(calc(var(--stems-offset, 0) * -100%));
+}
+.stems-waveform-detail {
+  position: absolute;
+  top: 0;
+  height: 100%;
+}
+/* Zoomed in far enough for detail: the coarse bars stay faintly behind it until it arrives. */
+.song-stems--detail .stems-waveform-part {
+  opacity: .25;
+}
+.stems-zoom-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-left: auto;
+}
+.stems-seek-view {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  border: 1.5px solid color-mix(in srgb, var(--text) 55%, transparent);
+  border-radius: var(--radius-sm);
+  pointer-events: none;
 }
 .stems-waveform-svg {
   display: block;

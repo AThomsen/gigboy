@@ -7,7 +7,9 @@ import {
   estimateLatencySeconds,
   measureRoundTrip,
   normalizationGainDb,
+  peakLimitGainDb,
   reportedRoundTrip,
+  spliceTake,
   type InputBatch,
 } from './recordTake';
 
@@ -69,6 +71,48 @@ describe('clampTakeStart', () => {
     expect(startSample).toBe(0);
     expect(pcm[0]).toBe(30);
     expect(clampTakeStart(ramp(0, 10), 12.6).startSample).toBe(13);
+  });
+});
+
+describe('spliceTake', () => {
+  const fill = (value: number, length: number) => new Float32Array(length).fill(value);
+
+  it('replaces the section, keeps the rest, and crossfades at both edges', () => {
+    // Old part: song samples 100–1100 of 1s; new take: 400–800 of 2s, covering 500–700 and some.
+    const { pcm, startSample } = spliceTake({ old: fill(1, 1000), oldStart: 100, take: fill(2, 400), takeStart: 400, from: 500, to: 700, fade: 20 });
+    expect(startSample).toBe(100);
+    expect(pcm).toHaveLength(1000);
+    const at = (t: number) => pcm[t - startSample];
+    expect(at(480)).toBe(1); // before the fade
+    expect(at(600)).toBeCloseTo(2); // inside the section
+    expect(at(720)).toBe(1); // after the fade
+    // Equal power at the joins: halfway through, both at cos(π/4).
+    expect(at(500)).toBeCloseTo((1 + 2) * Math.SQRT1_2, 5);
+    expect(at(700)).toBeCloseTo((1 + 2) * Math.SQRT1_2, 5);
+  });
+
+  it('grows the part when the section reaches past it, with silence in any gap', () => {
+    const { pcm, startSample } = spliceTake({ old: fill(1, 100), oldStart: 1000, take: fill(2, 400), takeStart: 0, from: 100, to: 300, fade: 10 });
+    expect(startSample).toBe(100);
+    expect(pcm).toHaveLength(1000);
+    expect(pcm[100]).toBeCloseTo(2); // song sample 200: the new section
+    expect(pcm[500]).toBe(0); // song sample 600: between the section and the old part
+    expect(pcm[950]).toBe(1); // the old part
+  });
+
+  it('leaves silence where the take has nothing', () => {
+    const { pcm } = spliceTake({ old: fill(1, 1000), oldStart: 0, take: fill(2, 100), takeStart: 400, from: 300, to: 700, fade: 10 });
+    expect(pcm[350]).toBeCloseTo(0);
+    expect(pcm[450]).toBeCloseTo(2);
+    expect(pcm[650]).toBeCloseTo(0);
+    expect(pcm[800]).toBe(1);
+  });
+});
+
+describe('peakLimitGainDb', () => {
+  it('keeps the loudest peak at the ceiling', () => {
+    expect(peakLimitGainDb(new Float32Array([0, 0.5, -0.1]))).toBeCloseTo(-1 + 6.02, 1);
+    expect(peakLimitGainDb(new Float32Array(10))).toBe(40);
   });
 });
 
