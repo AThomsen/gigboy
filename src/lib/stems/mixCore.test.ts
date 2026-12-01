@@ -210,7 +210,7 @@ describe('recorded parts: offset stems and buses', () => {
     addStem(state, 'backing', 48000, () => 0);
     addOffsetStem(state, 'part', 0, 480, () => 0.1); // a 10 ms burst
     const part = state.stems.get('part')!;
-    part.fx = createEffectState({ reverb: 1 }, 48000);
+    part.fx = createEffectState({ reverb: 0.5 }, 48000);
     part.preGain = 2;
     part.gain = part.targetGain = 0.5;
     state.playing = true;
