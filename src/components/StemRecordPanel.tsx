@@ -129,6 +129,38 @@ export default function StemRecordPanel({ recording, playerRef, speed, playing, 
         </button>
       </div>
 
+      <div className="stems-rec-row">
+        <button
+          type="button"
+          role="switch"
+          aria-checked={recording.monitor.on}
+          className={`stems-btn${recording.monitor.on ? ' stems-btn--active' : ''}`}
+          onClick={() => recording.setMonitor({ ...recording.monitor, on: !recording.monitor.on })}
+          title="Hear your microphone in your headphones while you record"
+        >
+          <Headphones size={14} /> Hear yourself
+        </button>
+        {recording.monitor.on && (
+          <label className="stems-rec-nudge">
+            <span className="stems-hint">{Math.round(recording.monitor.level * 100)}%</span>
+            <input
+              type="range"
+              className="stems-volume"
+              min={0.1}
+              max={2}
+              step={0.05}
+              value={recording.monitor.level}
+              onChange={(e) => recording.setMonitor({ on: true, level: Number(e.target.value) })}
+              onDoubleClick={() => recording.setMonitor({ on: true, level: 1 })}
+              aria-label="How loud you hear yourself"
+            />
+          </label>
+        )}
+      </div>
+      {recording.monitor.on && (
+        <p className="stems-hint">Headphones only: through the speaker it howls. You're heard a little late; that doesn't affect the take.</p>
+      )}
+
       {phase === 'processing' && <p className="stems-hint" role="status">Preparing the take…</p>}
       {phase === 'saving' && <p className="stems-hint" role="status">Saving your part…</p>}
 
