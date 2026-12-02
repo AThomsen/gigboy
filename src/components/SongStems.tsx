@@ -116,7 +116,14 @@ interface LoopDrag {
   dragging: boolean;
   /** Grabbing an existing edge starts as a drag right away. */
   edge: boolean;
+  /** In a zoomed lane: the visible part of the lane, which pans when the drag runs off it. */
+  view: DOMRect | null;
+  /** Where the pointer is now (the view can pan under a pointer that doesn't move). */
+  clientX: number;
 }
+
+/** Dragging this close to a zoomed lane's edge (or past it) pans the view. */
+const AUTO_PAN_EDGE_PX = 24;
 
 function pitchLabel(transpose: number, songKey: string | undefined): string {
   if (songKey) return `Key of ${transpose === 0 ? songKey : transposeChord(songKey.replace(/^H/i, 'B'), transpose)}`;
@@ -506,7 +513,8 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, songTe
     if (timeRef.current) timeRef.current.textContent = formatTime(seconds);
     // Zoomed in, the view turns the page when the playhead runs off it (or a seek lands outside).
     const { zoom: z, viewStart: start } = viewRef.current;
-    if (z > 1 && total > 0) {
+    // Not while a selection is being dragged: the drag may be panning the view itself.
+    if (z > 1 && total > 0 && !dragRef.current?.dragging) {
       const length = total / z;
       if (seconds < start || seconds > start + length) {
         const next = Math.min(Math.max(0, seconds - length * 0.1), total - length);
@@ -693,9 +701,10 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, songTe
     setView(zoom * factor, inView ? position : viewStart + viewLength / 2);
   };
   const panBy = (seconds: number) => {
-    if (zoom <= 1) return;
-    const start = Math.min(Math.max(0, viewStart + seconds), duration - viewLength);
-    viewRef.current = { zoom, viewStart: start };
+    const { zoom: z, viewStart: from } = viewRef.current;
+    if (z <= 1) return;
+    const start = Math.min(Math.max(0, from + seconds), duration - duration / z);
+    viewRef.current = { zoom: z, viewStart: start };
     setViewStart(start);
   };
   // Trackpads and Shift+wheel pan a zoomed view; Ctrl+wheel (and pinch on a trackpad) zooms.
@@ -729,24 +738,69 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, songTe
       if (Math.abs(x - edgeX(loop.start)) <= EDGE_GRAB_PX) { anchor = loop.end; edge = true; }
       else if (Math.abs(x - edgeX(loop.end)) <= EDGE_GRAB_PX) { anchor = loop.start; edge = true; }
     }
-    dragRef.current = { pointerId: event.pointerId, startX: event.clientX, rect, anchor, dragging: edge, edge };
+    const view = timeline !== event.currentTarget && zoom > 1 ? event.currentTarget.getBoundingClientRect() : null;
+    dragRef.current = { pointerId: event.pointerId, startX: event.clientX, rect, anchor, dragging: edge, edge, view, clientX: event.clientX };
     event.currentTarget.setPointerCapture?.(event.pointerId);
+  };
+
+  /** Song time under the pointer: in a zoomed lane, from the view as it is now (it may have panned). */
+  const dragTime = (drag: LoopDrag, clientX: number) => {
+    if (!drag.view || drag.view.width <= 0) return timeAt(clientX, drag.rect);
+    const { zoom: z, viewStart: start } = viewRef.current;
+    const t = start + ((clientX - drag.view.left) / drag.view.width) * (duration / z);
+    return Math.min(duration, Math.max(0, t));
+  };
+
+  // Pans a zoomed lane while a selection is dragged against or past its edge, faster further out.
+  const autoPanRef = useRef(0);
+  const stopAutoPan = () => {
+    cancelAnimationFrame(autoPanRef.current);
+    autoPanRef.current = 0;
+  };
+  const autoPanStepRef = useRef<(last: number) => void>(() => {});
+  autoPanStepRef.current = (last: number) => {
+    const drag = dragRef.current;
+    const view = drag?.view;
+    if (!drag || !drag.dragging || !view) {
+      autoPanRef.current = 0;
+      return;
+    }
+    const over = drag.clientX < view.left + AUTO_PAN_EDGE_PX
+      ? drag.clientX - (view.left + AUTO_PAN_EDGE_PX)
+      : drag.clientX > view.right - AUTO_PAN_EDGE_PX ? drag.clientX - (view.right - AUTO_PAN_EDGE_PX) : 0;
+    if (over === 0) {
+      autoPanRef.current = 0;
+      return;
+    }
+    const now = performance.now();
+    const dt = Math.min(0.05, (now - last) / 1000);
+    // Up to about two views a second.
+    const viewsPerSecond = Math.min(2, 0.4 + Math.abs(over) / 40);
+    panBy(Math.sign(over) * viewsPerSecond * dt * (duration / viewRef.current.zoom));
+    setDraftLoop({ a: drag.anchor, b: dragTime(drag, drag.clientX) });
+    autoPanRef.current = requestAnimationFrame(() => autoPanStepRef.current(now));
   };
 
   const handleWavePointerMove = (event: ReactPointerEvent<HTMLElement>) => {
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
+    drag.clientX = event.clientX;
     if (!drag.dragging && Math.abs(event.clientX - drag.startX) < DRAG_THRESHOLD_PX) return;
     drag.dragging = true;
-    setDraftLoop({ a: drag.anchor, b: timeAt(event.clientX, drag.rect) });
+    setDraftLoop({ a: drag.anchor, b: dragTime(drag, event.clientX) });
+    if (drag.view && !autoPanRef.current) {
+      const start = performance.now();
+      autoPanRef.current = requestAnimationFrame(() => autoPanStepRef.current(start));
+    }
   };
 
   const handleWavePointerUp = (event: ReactPointerEvent<HTMLElement>) => {
     const drag = dragRef.current;
     if (!drag || drag.pointerId !== event.pointerId) return;
     dragRef.current = null;
+    stopAutoPan();
     setDraftLoop(null);
-    const time = timeAt(event.clientX, drag.rect);
+    const time = dragTime(drag, event.clientX);
     if (!drag.dragging) {
       seekTo(time);
       return;
@@ -763,6 +817,7 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, songTe
 
   const handleWavePointerCancel = () => {
     dragRef.current = null;
+    stopAutoPan();
     setDraftLoop(null);
   };
 
