@@ -136,6 +136,37 @@ function formatTime(seconds: number): string {
   return `${Math.floor(safe / 60)}:${String(safe % 60).padStart(2, '0')}`;
 }
 
+/** Tick spacings for the seek bar's time scale, in seconds. */
+const TICK_STEPS = [5, 10, 15, 30, 60, 120, 300];
+
+/** Times along the seek bar, in its empty space under the track: one about every 56 px, never resized. */
+function SeekTicks({ duration }: { duration: number }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  const ticks = useMemo(() => {
+    if (duration <= 0 || width <= 0) return [];
+    const step = TICK_STEPS.find((s) => (s / duration) * width >= 56) ?? TICK_STEPS[TICK_STEPS.length - 1];
+    const out: number[] = [];
+    // Leave room at the end for the last label (it's centred on its time).
+    for (let t = step; t < duration - (16 / width) * duration; t += step) out.push(t);
+    return out;
+  }, [duration, width]);
+  return (
+    <div className="stems-seek-ticks" ref={ref} aria-hidden="true">
+      {ticks.map((t) => (
+        <span key={t} className="stems-seek-tick" style={{ left: `${(t / duration) * 100}%` }}>{formatTime(t)}</span>
+      ))}
+    </div>
+  );
+}
+
 function stemLabel(name: string): string {
   const label = name.replace(/[_-]+/g, ' ');
   return label.charAt(0).toUpperCase() + label.slice(1);
@@ -1077,6 +1108,7 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, songTe
         {...waveHandlers}
       >
         <div className="stems-seek-track" />
+        <SeekTicks duration={duration} />
         {loopRegion}
         {pendingMarker !== null && duration > 0 && (
           <div className="stems-seek-marker" style={{ left: `${(pendingMarker / duration) * 100}%` }} />
