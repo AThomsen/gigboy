@@ -6840,7 +6840,7 @@ fieldset.stems-tempo-controls {
   }
 
   .login-shell {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-lg);
     align-items: start;
   }
@@ -14436,6 +14436,9 @@ input.stageplot-legend-number:focus {
   font-size: 1.6rem;
   letter-spacing: 0.35em;
   text-align: center;
+  /* Without this the input keeps its default 20-character width, which at this size is wider than a phone. */
+  width: 100%;
+  min-width: 0;
 }
 
 .login-alt-actions {
