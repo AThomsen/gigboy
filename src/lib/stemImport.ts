@@ -46,9 +46,11 @@ const MATCH_ORDER = [...KNOWN_STEMS].sort((a, b) => b.length - a.length);
 const MIME_BY_EXTENSION: Record<string, string> = {
   mp3: 'audio/mpeg',
   wav: 'audio/wav',
+  opus: 'audio/ogg',
+  ogg: 'audio/ogg',
 };
 
-export const STEM_IMPORT_ACCEPT = `.zip,audio/mpeg,audio/wav,${Object.keys(MIME_BY_EXTENSION).map((ext) => `.${ext}`).join(',')}`;
+export const STEM_IMPORT_ACCEPT = `.zip,audio/mpeg,audio/wav,audio/ogg,${Object.keys(MIME_BY_EXTENSION).map((ext) => `.${ext}`).join(',')}`;
 
 /**
  * Stems of one song have the same length (to the sample, once encoder delay is trimmed); lengths

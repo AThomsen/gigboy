@@ -234,12 +234,18 @@ describe('recorded parts', () => {
     expect(dl.buf.equals(opus)).toBe(true);
   });
 
+  it('accepts Ogg Opus as an uploaded stem too', async () => {
+    const up = await call('PUT', `${R}/vocals`, 'editor', stemForm(opus, 'audio/ogg'));
+    expect(up.status).toBe(200);
+    expect(up.json.stem).toMatchObject({ name: 'vocals', mimeType: 'audio/ogg', sizeBytes: opus.length });
+    expect((await call('DELETE', `${R}/${up.json.stem.id}`, 'editor')).status).toBe(200);
+  });
+
   it('rejects non-Opus parts, strangers and reserved upload names', async () => {
     expect((await call('POST', `${R}/recordings`, 'viewer', stemForm(opus, 'audio/mpeg'))).status).toBe(400);
     expect((await call('POST', `${R}/recordings`, 'other', stemForm(opus, 'audio/ogg'))).status).toBe(403);
     expect((await call('POST', `${R}/recordings`, 'viewer', new FormData())).status).toBe(400);
     expect((await call('PUT', `${R}/rec-12345678`, 'editor', stemForm(opus))).status).toBe(400);
-    expect((await call('PUT', `${R}/vocals`, 'editor', stemForm(opus, 'audio/ogg'))).status).toBe(400);
   });
 
   it('hides private parts from everyone but their owner, as a 404', async () => {

@@ -26,7 +26,7 @@ import { loadBandSongScope } from '../lib/songScope.js';
 import { assertUploadWithinQuota } from '../lib/storageQuota.js';
 import { param } from '../lib/routeParam.js';
 
-const INVALID_TYPE_MESSAGE = 'Only MP3 and WAV stems are accepted.';
+const INVALID_TYPE_MESSAGE = 'Only MP3, WAV and Opus stems are accepted.';
 
 function handleUploadErrors(err: unknown, res: Response): boolean {
   if (!err) return false;
