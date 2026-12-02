@@ -939,6 +939,26 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, songTe
     if (loop.start !== punch.from || loop.end !== punch.to || stem !== punch.stem) setPunch({ stem, from: loop.start, to: loop.end });
   }, [punch, punchIdle, loop?.start, loop?.end, stems, setPunch]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  /** What "Record again" in a part's settings replaces: the selection where it overlaps the part, else all of it. */
+  const againRange = (stem: SongStem) => {
+    const start = stemStartSeconds(stem);
+    const end = start + stem.durationMs / 1000;
+    return loop && loop.start < end && loop.end > start ? { from: loop.start, to: loop.end, whole: false } : { from: start, to: end, whole: true };
+  };
+  // Opens the recorder on a section of one of your saved parts, at the pitch it was recorded at.
+  const recordAgain = (stem: SongStem) => {
+    const { from, to } = againRange(stem);
+    if (!loop || loop.start !== from || loop.end !== to) {
+      setMarkerA(from);
+      setMarkerB(to);
+      setLoopOn(false);
+    }
+    setTranspose(stem.recordTranspose ?? 0);
+    setPunch({ stem, from, to });
+    setExpandedId(null);
+    if (recording.phase === 'off') void recording.open();
+  };
+
   if (loading && stems.length === 0) {
     return <div className="song-stems"><p className="stems-hint">Loading stems…</p></div>;
   }
@@ -1210,6 +1230,23 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, songTe
                       </button>
                     )}
                   </div>
+                  {mine && (
+                    <div className="stems-lane-more-row">
+                      <button
+                        type="button"
+                        className="stems-btn"
+                        onClick={() => recordAgain(stem)}
+                        disabled={!ready || busy || Boolean(recording.unavailable) || !punchIdle || Boolean(recording.take)}
+                        title={recording.unavailable ?? 'Plays a few seconds before the section, records it and stops at its end'}
+                      >
+                        <Mic size={14} />{' '}
+                        {(() => {
+                          const range = againRange(stem);
+                          return range.whole ? 'Record the part again' : `Record ${formatTime(range.from)}–${formatTime(range.to)} again`;
+                        })()}
+                      </button>
+                    </div>
+                  )}
                   {mine && (
                     <RecordedStemEditor
                       stem={stem}
