@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { Lock, Mic, Minus, Pause, Play, Plus, Repeat, Trash2, Upload, Users, X, ZoomIn, ZoomOut } from 'lucide-react';
 import { isRecordedStem, sectionOverlapsPart, stemStartSeconds, type RecordedStemPatch, type SongStem } from '../lib/songStems';
-import type { SongStemsState } from '../hooks/useSongStems';
+import type { SongStemsState, StemImportProgress } from '../hooks/useSongStems';
 import { NUDGE_RANGE_MS, TAKE_STEM_ID, useStemRecording } from '../hooks/useStemRecording';
 import { useAuth } from '../context/AuthContext';
 import StemRecordPanel from './StemRecordPanel';
@@ -124,6 +124,12 @@ interface LoopDrag {
 
 /** Dragging this close to a zoomed lane's edge (or past it) pans the view. */
 const AUTO_PAN_EDGE_PX = 24;
+
+const PROGRESS_VERBS: Record<Exclude<StemImportProgress['phase'], 'reading'>, string> = {
+  preparing: 'Preparing',
+  encoding: 'Compressing',
+  uploading: 'Uploading',
+};
 
 function pitchLabel(transpose: number, songKey: string | undefined): string {
   if (songKey) return `Key of ${transpose === 0 ? songKey : transposeChord(songKey.replace(/^H/i, 'B'), transpose)}`;
@@ -919,7 +925,7 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, songTe
   const progressLabel = progress
     ? progress.phase === 'reading'
       ? 'Reading files…'
-      : `${progress.phase === 'preparing' ? 'Preparing' : 'Uploading'} ${Math.min(progress.done + 1, progress.total)} / ${progress.total}`
+      : `${PROGRESS_VERBS[progress.phase]} ${Math.min(progress.done + 1, progress.total)} / ${progress.total}`
     : null;
 
   const recordButton = recording.phase === 'off' && stems.length > 0 && (
@@ -1253,7 +1259,7 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, songTe
                 <LaneToggles title={title} lane={lane} onChange={(patch) => updateLane(stem.id, patch)} />
                 {failed ? (
                   <p className="stems-error stems-lane-error">
-                    {recorded ? "Couldn't load this part." : `Couldn't load (${stem.mimeType}). Import it again as MP3 or WAV.`}
+                    {recorded ? "Couldn't load this part." : `Couldn't load (${stem.mimeType}). Import it again as MP3, WAV or Opus.`}
                   </p>
                 ) : (
                   <div className="stems-waveform" aria-hidden="true" {...waveHandlers}>

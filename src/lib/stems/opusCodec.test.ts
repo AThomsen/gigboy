@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
 import { opusPacketSamples, readOggOpus, writeOggOpus } from './oggOpus';
-import { encodeOggOpus } from './opusEncode';
+import { encodeOggOpus, encodeStemFileAsOggOpus } from './opusEncode';
 import { resampledLength, resampleRange } from './resample';
 import { openStreamDecoder, ResampledDecoder, type ByteSource } from './streamDecoder';
 
@@ -125,5 +125,78 @@ describe('recorded part encode → decode', () => {
     const [mid] = await seeker.decodeRange(90000, 20000);
     expect(maxError(all.subarray(90000, 110000), mid)).toBeLessThan(1e-3); // pre-roll converges
     [whole, chunked, seeker].forEach((d) => d.free());
+  });
+});
+
+/** A 16-bit PCM WAV file of the given channels. */
+function wavFile(channels: Float32Array[], rate: number): Uint8Array {
+  const frames = channels[0].length;
+  const dataSize = frames * channels.length * 2;
+  const bytes = new Uint8Array(44 + dataSize);
+  const v = new DataView(bytes.buffer);
+  const ascii = (at: number, text: string) => [...text].forEach((ch, i) => (bytes[at + i] = ch.charCodeAt(0)));
+  ascii(0, 'RIFF');
+  v.setUint32(4, 36 + dataSize, true);
+  ascii(8, 'WAVE');
+  ascii(12, 'fmt ');
+  v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true); // PCM
+  v.setUint16(22, channels.length, true);
+  v.setUint32(24, rate, true);
+  v.setUint32(28, rate * channels.length * 2, true);
+  v.setUint16(32, channels.length * 2, true);
+  v.setUint16(34, 16, true);
+  ascii(36, 'data');
+  v.setUint32(40, dataSize, true);
+  for (let n = 0; n < frames; n++) {
+    channels.forEach((c, ch) => v.setInt16(44 + (n * channels.length + ch) * 2, Math.round(Math.max(-1, Math.min(1, c[n])) * 32767), true));
+  }
+  return bytes;
+}
+
+function snrDb(input: Float32Array, out: Float32Array, from: number, to: number): number {
+  let err = 0;
+  let energy = 0;
+  for (let i = from; i < to; i++) {
+    err += (input[i] - out[i]) ** 2;
+    energy += input[i] ** 2;
+  }
+  return 10 * Math.log10(energy / err);
+}
+
+describe('imported WAV stem → Opus', () => {
+  const RATE = 44100;
+  // 12 s, so the encoder reads several 5 s blocks. Different tones and clicks per channel.
+  const left = sine(12 * RATE, RATE, 440, 0.4);
+  const right = sine(12 * RATE, RATE, 660, 0.3);
+  for (let i = 0; i < 8; i++) {
+    left[66150 + i] += 0.5;
+    right[300000 + i] += 0.5; // after the first block boundary (5 s)
+  }
+
+  it('encodes stereo at ~160 kb/s, keeps the length and stays sample-aligned per channel', async () => {
+    const wav = wavFile([left, right], RATE);
+    const bytes = await encodeStemFileAsOggOpus(source(wav));
+    expect(bytes.length).toBeLessThan(12 * 22000); // ~160 kb/s, a tenth of the WAV
+    expect(bytes.length).toBeLessThan(wav.length / 7);
+
+    const opus = await openStreamDecoder(source(bytes));
+    expect(opus.info).toMatchObject({ format: 'opus', sampleRate: 48000, channels: 2 });
+    const decoder = new ResampledDecoder(opus, RATE);
+    expect(Math.abs(decoder.info.totalSamples - left.length)).toBeLessThanOrEqual(1);
+
+    const [outL, outR] = await decoder.decodeRange(0, left.length);
+    expect(bestLag(left, outL, 40, 60000, 72000)).toBe(0);
+    expect(bestLag(right, outR, 40, 294000, 306000)).toBe(0);
+    expect(snrDb(left, outL, 4410, left.length - 4410)).toBeGreaterThan(20);
+    expect(snrDb(right, outR, 4410, right.length - 4410)).toBeGreaterThan(20);
+    decoder.free();
+  });
+
+  it('encodes a mono WAV as mono', async () => {
+    const bytes = await encodeStemFileAsOggOpus(source(wavFile([left.subarray(0, 2 * RATE)], RATE)));
+    const opus = await openStreamDecoder(source(bytes));
+    expect(opus.info).toMatchObject({ channels: 1, sampleRate: 48000 });
+    opus.free();
   });
 });

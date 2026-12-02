@@ -15,13 +15,15 @@ import {
 import { collectStems, stemLengthsDiffer, type ImportedStem } from '../lib/stemImport';
 import { pickSampleRate } from '../lib/stemPlayer';
 import { pruneCachedStems } from '../lib/stems/stemCache';
+import { encodeStemFileInWorker } from '../lib/stems/opusEncodeClient';
 import { StemDecoderClient } from '../lib/stems/stemDecoderProtocol';
+import type { StreamInfo } from '../lib/stems/streamDecoder';
 
 /** Bars stored per stem — enough for a full-width card on a tablet. */
 export const STEM_WAVEFORM_BARS = 200;
 
 export interface StemImportProgress {
-  phase: 'reading' | 'preparing' | 'uploading';
+  phase: 'reading' | 'preparing' | 'encoding' | 'uploading';
   done: number;
   total: number;
 }
@@ -41,6 +43,7 @@ interface Params {
 
 interface PreparedStem {
   stem: ImportedStem;
+  format: StreamInfo['format'];
   sampleRate: number;
   durationMs: number;
   waveformBars: number[];
@@ -54,11 +57,24 @@ async function prepareStem(client: StemDecoderClient, stem: ImportedStem): Promi
   const { info, peaks } = await client.analyze(await stem.getFile(), STEM_WAVEFORM_BARS);
   return {
     stem,
+    format: info.format,
     sampleRate: info.sampleRate,
     durationMs: Math.round((info.totalSamples / info.sampleRate) * 1000),
     // Not normalised per file, so a quiet stem looks quiet next to the loud ones.
     waveformBars: peaks.map((v) => Math.round(v * 1000) / 1000),
   };
+}
+
+/**
+ * The file to upload for a prepared stem. A WAV is encoded to Ogg Opus (160 kb/s stereo, which is
+ * transparent, at about a tenth of the size); MP3 and Opus files are uploaded as they are.
+ */
+async function fileToUpload(item: PreparedStem): Promise<File> {
+  const file = await item.stem.getFile();
+  if (item.format !== 'wav') return file;
+  const bytes = await encodeStemFileInWorker(file, item.stem.fileName);
+  const name = `${item.stem.fileName.replace(/\.[^.]*$/, '')}.opus`;
+  return new File([bytes as BlobPart], name, { type: 'audio/ogg' });
 }
 
 function stemsPath(bandId: string, songId: string): string {
@@ -93,8 +109,8 @@ export function useSongStems({ bandId, songId }: Params) {
 
   /**
    * Imports a stem ZIP or audio files: decodes each stem (one at a time) for its length and
-   * waveform, asks `confirmLengthMismatch` when the lengths don't line up, then uploads one
-   * stem per request. Stems with the same name are replaced; others are kept.
+   * waveform, asks `confirmLengthMismatch` when the lengths don't line up, then encodes WAVs to
+   * Opus and uploads one stem per request. Stems with the same name are replaced; others are kept.
    */
   const importStems = useCallback(
     async (files: File[], confirmLengthMismatch: (spreadSeconds: number) => Promise<boolean>): Promise<StemImportResult> => {
@@ -104,7 +120,7 @@ export function useSongStems({ bandId, songId }: Params) {
         setProgress({ phase: 'reading', done: 0, total: files.length });
         const collected = await collectStems(files);
         if (collected.length === 0) {
-          setError('No audio files found. Pick a stem ZIP or MP3/WAV files.');
+          setError('No audio files found. Pick a stem ZIP or MP3, WAV or Opus files.');
           return { imported: 0, failed };
         }
 
@@ -124,13 +140,15 @@ export function useSongStems({ bandId, songId }: Params) {
           client.dispose();
         }
 
-        // Stems only stay sample-locked at one shared sample rate.
-        const rate = pickSampleRate(prepared.map((p) => p.sampleRate));
-        const offRate = prepared.filter((p) => p.sampleRate !== rate);
+        // Stems only stay sample-locked at one shared sample rate. Opus stems (and WAVs, which are
+        // stored as Opus) are resampled to it when they play, so only MP3s have to agree.
+        const fixedRate = prepared.filter((p) => p.format === 'mp3');
+        const rate = pickSampleRate(fixedRate.map((p) => p.sampleRate));
+        const offRate = fixedRate.filter((p) => p.sampleRate !== rate);
         if (offRate.length > 0) {
           failed.push(...offRate.map((p) => p.stem.fileName));
           setError(`Skipped ${offRate.map((p) => p.stem.fileName).join(', ')}: not at ${rate} Hz like the other stems.`);
-          prepared = prepared.filter((p) => p.sampleRate === rate);
+          prepared = prepared.filter((p) => !offRate.includes(p));
         }
 
         const durations = prepared.map((p) => p.durationMs);
@@ -141,9 +159,10 @@ export function useSongStems({ bandId, songId }: Params) {
 
         let imported = 0;
         for (const [index, item] of prepared.entries()) {
-          setProgress({ phase: 'uploading', done: index, total: prepared.length });
           try {
-            const file = await item.stem.getFile();
+            setProgress({ phase: item.format === 'wav' ? 'encoding' : 'uploading', done: index, total: prepared.length });
+            const file = await fileToUpload(item);
+            setProgress({ phase: 'uploading', done: index, total: prepared.length });
             const saved = await uploadSongStem(bandId, songId, item.stem.name, file, {
               durationMs: item.durationMs,
               waveformBars: item.waveformBars,
@@ -155,7 +174,7 @@ export function useSongStems({ bandId, songId }: Params) {
                 .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name)),
             );
           } catch (err) {
-            console.error(`Failed to upload stem ${item.stem.fileName}`, err);
+            console.error(`Failed to encode or upload stem ${item.stem.fileName}`, err);
             failed.push(item.stem.fileName);
             const message = err instanceof Error ? err.message : 'Upload failed';
             setError(message);

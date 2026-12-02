@@ -5,13 +5,18 @@ import { removeNullish } from './serialize.js';
 /** Per-stem upload cap. A 5-minute stereo WAV is ~50MB; compressed stems are far smaller. */
 export const STEM_MAX_SIZE_BYTES = 50 * 1024 * 1024;
 
-/** Formats the stem player decodes (src/lib/stems/streamDecoder.ts): MP3 and WAV. */
+/**
+ * Formats the stem player decodes (src/lib/stems/streamDecoder.ts): MP3, WAV and Ogg Opus. The
+ * app encodes imported WAVs to Opus before uploading; WAV stays accepted from older clients.
+ */
 export const STEM_ACCEPTED_MIME_TYPES = [
   'audio/mpeg',
   'audio/wav',
   'audio/x-wav',
   'audio/wave',
   'audio/vnd.wave',
+  'audio/ogg',
+  'audio/opus',
 ];
 
 /** Recorded parts are Ogg Opus, encoded in the browser (src/lib/stems/opusEncode.ts). */

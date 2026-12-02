@@ -46,6 +46,8 @@ export function extensionForAudioMimeType(mimeType: string): string {
       return 'webm';
     case 'audio/ogg':
       return 'ogg';
+    case 'audio/opus':
+      return 'opus';
     case 'audio/wave':
     case 'audio/vnd.wave':
       return 'wav';
