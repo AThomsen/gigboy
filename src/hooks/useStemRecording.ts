@@ -21,6 +21,7 @@ import {
   reportedRoundTrip,
   SPLICE_FADE_SECONDS,
   spliceTake,
+  trimTake,
 } from '../lib/stems/recordTake';
 import { computeWaveformPeaks } from '../utils/waveform';
 import { STEM_WAVEFORM_BARS } from './useSongStems';
@@ -134,6 +135,10 @@ export function useStemRecording({ playerRef, transpose, speed, defaultLabel, sa
   /** A section to record again instead of recording a new part (null: a new part). */
   const [punch, setPunch] = useState<PunchTarget | null>(null);
   const punchRef = useRef<PunchTarget | null>(null);
+  /** A section (song seconds) to record a new part in: count-in, and only the section is kept. */
+  const [section, setSection] = useState<{ from: number; to: number } | null>(null);
+  /** The section the take under way stops at (a new part's, or the one being recorded again). */
+  const spanRef = useRef<{ from: number; to: number } | null>(null);
   /** The part whose mute window this recorder set, to undo it. */
   const mutedRef = useRef<string | null>(null);
   const [take, setTake] = useState<RecordedTake | null>(null);
@@ -233,16 +238,20 @@ export function useStemRecording({ playerRef, transpose, speed, defaultLabel, sa
     setError(null);
     const target = punch;
     punchRef.current = target;
-    if (target) {
+    const span = target ?? section;
+    spanRef.current = span ? { from: span.from, to: span.to } : null;
+    if (span) {
       if (player.isPlaying) player.pause();
-      player.setMuteWindow(target.stem.id, { from: target.from, to: target.to });
-      mutedRef.current = target.stem.id;
-      player.seek(Math.max(0, target.from - COUNT_IN_SECONDS));
+      if (target) {
+        player.setMuteWindow(target.stem.id, { from: target.from, to: target.to });
+        mutedRef.current = target.stem.id;
+      }
+      player.seek(Math.max(0, span.from - COUNT_IN_SECONDS));
     }
     player.startRecording();
     if (!player.isPlaying) player.play();
     setPhase('recording');
-  }, [playerRef, punch]);
+  }, [playerRef, punch, section]);
 
   /** Stops recording and puts the take in the mix for review. */
   const stop = useCallback(async () => {
@@ -276,7 +285,7 @@ export function useStemRecording({ playerRef, transpose, speed, defaultLabel, sa
       const { takeToSongTime } = await import('../lib/stems/takeToSongTime');
       const songTime = await takeToSongTime(assembled, input.stemRate);
       // Song-time start: the take's real-time start position is already in song samples.
-      const { pcm, startSample } = clampTakeStart(songTime, assembled.startPosition);
+      let { pcm, startSample } = clampTakeStart(songTime, assembled.startPosition);
       const target = punchRef.current;
       if (target) {
         const rate = input.stemRate;
@@ -306,6 +315,18 @@ export function useStemRecording({ playerRef, transpose, speed, defaultLabel, sa
         setPhase('review');
         return;
       }
+      // A new part in a section: only the section is kept.
+      const span = spanRef.current;
+      if (span) {
+        const rate = input.stemRate;
+        const trimmed = trimTake(pcm, startSample, span.from * rate, span.to * rate, SPLICE_FADE_SECONDS * rate);
+        if (!trimmed || trimmed.pcm.length < rate * 0.1) {
+          setError('Recording stopped before the section started.');
+          setPhase('armed');
+          return;
+        }
+        ({ pcm, startSample } = trimmed);
+      }
       const gainDb = normalizationGainDb(pcm);
       const gain = dbToGain(gainDb);
       const bars = computeWaveformPeaks(pcm.map((v) => v * gain), STEM_WAVEFORM_BARS, { normalize: false }).map((v) => Math.round(v * 1000) / 1000);
@@ -323,9 +344,9 @@ export function useStemRecording({ playerRef, transpose, speed, defaultLabel, sa
     }
   }, [playerRef, calibrationMs, setCalibrationMs, transpose, speed]);
 
-  // Re-recording a section stops on its own a moment after the section's end (or the song's).
+  // Recording a section stops on its own a moment after the section's end (or the song's).
   useEffect(() => {
-    const target = punchRef.current;
+    const target = spanRef.current;
     if (phase !== 'recording' || !target) return;
     const timer = setInterval(() => {
       const player = playerRef.current;
@@ -460,6 +481,8 @@ export function useStemRecording({ playerRef, transpose, speed, defaultLabel, sa
     take,
     punch,
     setPunch,
+    section,
+    setSection,
     label,
     setLabel,
     visibility,

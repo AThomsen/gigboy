@@ -10,6 +10,7 @@ import {
   peakLimitGainDb,
   reportedRoundTrip,
   spliceTake,
+  trimTake,
   type InputBatch,
 } from './recordTake';
 
@@ -74,7 +75,37 @@ describe('clampTakeStart', () => {
   });
 });
 
+describe('trimTake', () => {
+  it('keeps only the section, faded at both ends', () => {
+    const pcm = new Float32Array(1000).fill(1);
+    const trimmed = trimTake(pcm, 100, 300, 700, 10)!;
+    expect(trimmed.startSample).toBe(300);
+    expect(trimmed.pcm.length).toBe(400);
+    expect(trimmed.pcm[0]).toBeLessThan(0.2);
+    expect(trimmed.pcm[399]).toBeLessThan(0.2);
+    expect(trimmed.pcm[200]).toBe(1);
+  });
+
+  it('clips the section to what was recorded, or gives null outside it', () => {
+    const pcm = new Float32Array(500).fill(1);
+    expect(trimTake(pcm, 1000, 800, 1200, 0)).toMatchObject({ startSample: 1000 });
+    expect(trimTake(pcm, 1000, 800, 1200, 0)!.pcm.length).toBe(200);
+    expect(trimTake(pcm, 1000, 0, 900, 0)).toBeNull();
+  });
+});
+
 describe('spliceTake', () => {
+  it('grows the part when the section is after it (verse 2 after verse 1)', () => {
+    const old = new Float32Array(100).fill(0.5);
+    const take = new Float32Array(400).fill(-0.5);
+    const { pcm, startSample } = spliceTake({ old, oldStart: 1000, take, takeStart: 1200, from: 1300, to: 1500, fade: 10 });
+    expect(startSample).toBe(1000);
+    expect(pcm.length).toBe(500);
+    expect(pcm[50]).toBe(0.5); // verse 1 untouched
+    expect(pcm[200]).toBe(0); // silence between them
+    expect(pcm[400]).toBeCloseTo(-0.5, 6); // verse 2
+  });
+
   const fill = (value: number, length: number) => new Float32Array(length).fill(value);
 
   it('replaces the section, keeps the rest, and crossfades at both edges', () => {

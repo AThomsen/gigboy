@@ -166,6 +166,25 @@ export function spliceTake(options: {
   return { pcm, startSample: start };
 }
 
+/**
+ * Keeps song samples [from, to) of a take that starts at song sample `startSample`, faded in and
+ * out over `fade` samples so the part doesn't start or end with a click. Null when nothing of
+ * the take is inside.
+ */
+export function trimTake(pcm: Float32Array, startSample: number, from: number, to: number, fade: number): { pcm: Float32Array; startSample: number } | null {
+  const a = Math.max(startSample, Math.round(from));
+  const b = Math.min(startSample + pcm.length, Math.round(to));
+  if (b <= a) return null;
+  const out = pcm.slice(a - startSample, b - startSample);
+  const n = Math.min(Math.round(fade), Math.floor(out.length / 2));
+  for (let i = 0; i < n; i++) {
+    const g = Math.sin(((i + 0.5) / n) * (Math.PI / 2));
+    out[i] *= g;
+    out[out.length - 1 - i] *= g;
+  }
+  return { pcm: out, startSample: a };
+}
+
 export function dbToGain(db: number): number {
   return Math.pow(10, db / 20);
 }

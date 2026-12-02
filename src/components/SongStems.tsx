@@ -927,7 +927,7 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, songTe
     .filter((stem) => isRecordedStem(stem) && Boolean(user) && stem.uploader?.id === user?.id && !failedIds.includes(stem.id))
     .map((stem) => ({ stem, title: stemTitle(stem) }));
   // A section chosen for recording follows the selection (and the part's latest settings).
-  const { punch, setPunch } = recording;
+  const { punch, setPunch, setSection } = recording;
   const punchIdle = recording.phase === 'off' || recording.phase === 'armed';
   useEffect(() => {
     if (!punch || !punchIdle) return;
@@ -938,12 +938,17 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, songTe
     }
     if (loop.start !== punch.from || loop.end !== punch.to || stem !== punch.stem) setPunch({ stem, from: loop.start, to: loop.end });
   }, [punch, punchIdle, loop?.start, loop?.end, stems, setPunch]); // eslint-disable-line react-hooks/exhaustive-deps
+  // A new part is recorded in the selection, when there is one.
+  useEffect(() => {
+    if (punchIdle) setSection(loop ? { from: loop.start, to: loop.end } : null);
+  }, [punchIdle, loop?.start, loop?.end, setSection]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  /** What "Record again" in a part's settings replaces: the selection where it overlaps the part, else all of it. */
+  /** What "Record" in a part's settings records into it: the selection, else the whole part again. */
   const againRange = (stem: SongStem) => {
     const start = stemStartSeconds(stem);
     const end = start + stem.durationMs / 1000;
-    return loop && loop.start < end && loop.end > start ? { from: loop.start, to: loop.end, whole: false } : { from: start, to: end, whole: true };
+    // The selection may be outside the part (verse 2 after verse 1): the part then grows.
+    return loop ? { from: loop.start, to: loop.end, whole: false } : { from: start, to: end, whole: true };
   };
   // Opens the recorder on a section of one of your saved parts, at the pitch it was recorded at.
   const recordAgain = (stem: SongStem) => {
@@ -1242,7 +1247,7 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, songTe
                         <Mic size={14} />{' '}
                         {(() => {
                           const range = againRange(stem);
-                          return range.whole ? 'Record the part again' : `Record ${formatTime(range.from)}–${formatTime(range.to)} again`;
+                          return range.whole ? 'Record the part again' : `Record ${formatTime(range.from)}–${formatTime(range.to)} into it`;
                         })()}
                       </button>
                     </div>
