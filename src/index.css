@@ -5172,7 +5172,9 @@ input, select, textarea { font: inherit; color: var(--text); }
   position: absolute;
   top: 4px;
   bottom: 4px;
-  border: 1.5px solid color-mix(in srgb, var(--text) 55%, transparent);
+  /* Amber: apart from the selection, which is in the accent colour. */
+  border: 2px solid #e0a030;
+  background: color-mix(in srgb, #e0a030 8%, transparent);
   border-radius: var(--radius-sm);
   pointer-events: none;
 }
