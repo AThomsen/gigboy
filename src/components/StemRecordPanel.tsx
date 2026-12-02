@@ -57,7 +57,7 @@ function InputMeter({ playerRef }: { playerRef: MutableRefObject<StemPlayer | nu
 }
 
 export default function StemRecordPanel({ recording, playerRef, speed, playing, transpose, selection, ownParts }: Props) {
-  const { phase, take, punch } = recording;
+  const { phase, take, punch, section } = recording;
   const panelRef = useRef<HTMLElement>(null);
   const opened = phase !== 'off' && phase !== 'arming';
   // Bring the panel (and the take lane just above it) into view when it opens and after a take.
@@ -113,7 +113,7 @@ export default function StemRecordPanel({ recording, playerRef, speed, playing, 
           </button>
         ) : (
           <button type="button" className="stems-btn stems-rec-btn" onClick={recording.start} disabled={!canRecord}>
-            <Circle size={14} /> {take ? 'Retake' : punch ? 'Record section' : 'Record'}
+            <Circle size={14} /> {take ? 'Retake' : punch || section ? 'Record section' : 'Record'}
           </button>
         )}
         <InputMeter playerRef={playerRef} />
@@ -144,9 +144,9 @@ export default function StemRecordPanel({ recording, playerRef, speed, playing, 
             className={`stems-btn${punch ? ' stems-btn--active' : ''}`}
             onClick={() => recording.setPunch({ stem: (punch ?? ownParts[0]).stem, from: selection.start, to: selection.end })}
             disabled={busy}
-            title="Record the selection again in one of your parts"
+            title="Record the selection into one of your parts: it replaces what's there, or adds to the part"
           >
-            Replace {clock(selection.start)}–{clock(selection.end)}
+            Into my part
           </button>
           {punch && ownParts.length > 1 && (
             <select
@@ -170,8 +170,10 @@ export default function StemRecordPanel({ recording, playerRef, speed, playing, 
           <p className="stems-hint">
             <Headphones size={12} aria-hidden="true" /> Use headphones so the other stems don’t end up in your part.
             {punch
-              ? ` In ${punchTitle}: plays ${COUNT_IN_SECONDS} s before the section (your part too), records the section and stops at its end.`
-              : ' Recording starts from the playhead.'}
+              ? ` Records ${clock(punch.from)}–${clock(punch.to)} into ${punchTitle}: plays ${COUNT_IN_SECONDS} s before it (your part too) and stops at its end.`
+              : section
+                ? ` Records ${clock(section.from)}–${clock(section.to)} as a new part: plays ${COUNT_IN_SECONDS} s before it and stops at its end. Clear the selection to record from the playhead.`
+                : ' Recording starts from the playhead.'}
           </p>
           {pitchMismatch && punch && (
             <p className="stems-error">
@@ -231,7 +233,7 @@ export default function StemRecordPanel({ recording, playerRef, speed, playing, 
           </p>
           {take.punch ? (
             <p className="stems-hint">
-              Replaces {clock(take.punch.from)}–{clock(take.punch.to)} of {ownParts.find((p) => p.stem.id === take.punch?.stem.id)?.title ?? 'your part'}.
+              {clock(take.punch.from)}–{clock(take.punch.to)} goes into {ownParts.find((p) => p.stem.id === take.punch?.stem.id)?.title ?? 'your part'}.
               Nothing changes until you save.
             </p>
           ) : (
@@ -280,7 +282,7 @@ export default function StemRecordPanel({ recording, playerRef, speed, playing, 
               {playing ? <Pause size={14} /> : <Play size={14} />} {playing ? 'Pause' : 'Listen'}
             </button>
             <button type="button" className="stems-btn stems-btn--active" onClick={() => void recording.save()} disabled={busy}>
-              <Save size={14} /> {take.punch ? 'Replace section' : 'Save part'}
+              <Save size={14} /> {take.punch ? 'Save into part' : 'Save part'}
             </button>
             <button type="button" className="stems-btn stems-btn--quiet" onClick={recording.start} disabled={!canRecord}>
               <RotateCcw size={14} /> Retake
