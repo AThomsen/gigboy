@@ -64,6 +64,12 @@ export function stemStartSeconds(stem: SongStem): number {
   return Math.max(0, ((stem.startMs ?? 0) + (stem.nudgeMs ?? 0)) / 1000);
 }
 
+/** Whether recording song seconds [from, to) into a part re-records some of it, or only adds to it. */
+export function sectionOverlapsPart(stem: SongStem, from: number, to: number): boolean {
+  const start = stemStartSeconds(stem);
+  return from < start + stem.durationMs / 1000 && to > start;
+}
+
 export interface StemUploadMeta {
   durationMs: number;
   waveformBars?: number[];

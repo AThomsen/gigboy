@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, PointerEvent as ReactPointerEvent } from 'react';
 import { Lock, Mic, Minus, Pause, Play, Plus, Repeat, Trash2, Upload, Users, X, ZoomIn, ZoomOut } from 'lucide-react';
-import { isRecordedStem, stemStartSeconds, type RecordedStemPatch, type SongStem } from '../lib/songStems';
+import { isRecordedStem, sectionOverlapsPart, stemStartSeconds, type RecordedStemPatch, type SongStem } from '../lib/songStems';
 import type { SongStemsState } from '../hooks/useSongStems';
 import { NUDGE_RANGE_MS, TAKE_STEM_ID, useStemRecording } from '../hooks/useStemRecording';
 import { useAuth } from '../context/AuthContext';
@@ -1302,7 +1302,9 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, songTe
                         <Mic size={14} />{' '}
                         {(() => {
                           const range = againRange(stem);
-                          return range.whole ? 'Record the part again' : `Record ${formatTime(range.from)}–${formatTime(range.to)} into it`;
+                          const span = `${formatTime(range.from)}–${formatTime(range.to)}`;
+                          return range.whole ? 'Re-record the whole part'
+                            : sectionOverlapsPart(stem, range.from, range.to) ? `Re-record ${span}` : `Add ${span} to this part`;
                         })()}
                       </button>
                     </div>
