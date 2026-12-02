@@ -254,7 +254,15 @@ export class StemPlayer {
   private pitchFailed = false;
   /** Transpose each bus's stems were recorded at; bus 0 is always 0. */
   private busTranspose: number[] = [0];
-  private mic: { stream: MediaStream; source: MediaStreamAudioSourceNode | null; analyser: AnalyserNode | null } | null = null;
+  private mic: {
+    stream: MediaStream;
+    source: MediaStreamAudioSourceNode | null;
+    analyser: AnalyserNode | null;
+    /** Live monitoring: the microphone straight to the speakers (not into the tap, which the sync is measured on). */
+    monitor: GainNode | null;
+  } | null = null;
+  /** Level the microphone is heard at while armed (0: not at all). */
+  private monitorLevel = 0;
   private levelBuffer: Float32Array<ArrayBuffer> | null = null;
   private captured: InputBatch[] | null = null;
   private reference: ReferenceBatch[] | null = null;
@@ -421,6 +429,7 @@ export class StemPlayer {
     if (this.mic) {
       this.mic.source = null;
       this.mic.analyser = null;
+      this.mic.monitor = null;
     }
     for (const lane of this.lanes.values()) lane.resident.clear();
     this.contextRan = false;
@@ -751,7 +760,7 @@ export class StemPlayer {
   armRecording(stream: MediaStream): void {
     this.disarmRecording();
     setAudioSessionType('play-and-record');
-    this.mic = { stream, source: null, analyser: null };
+    this.mic = { stream, source: null, analyser: null, monitor: null };
     this.connectMic();
     this.wakeIdle(); // the input meter needs a running context
   }
@@ -761,6 +770,7 @@ export class StemPlayer {
     this.send({ type: 'record', on: false });
     this.mic.source?.disconnect();
     this.mic.analyser?.disconnect();
+    this.mic.monitor?.disconnect();
     this.mic = null;
     this.captured = null;
     setAudioSessionType('playback');
@@ -782,6 +792,26 @@ export class StemPlayer {
       mic.analyser.fftSize = 2048;
       mic.source.connect(mic.analyser);
     }
+    mic.monitor = ctx.createGain();
+    mic.monitor.gain.value = this.measuring ? 0 : this.monitorLevel;
+    mic.source.connect(mic.monitor);
+    mic.monitor.connect(ctx.destination);
+  }
+
+  /**
+   * Hear the microphone live while the recorder is open, at `level` (0 turns it off). It's heard
+   * a little late (the device's input and output delay), and only belongs in headphones.
+   */
+  setMonitor(level: number): void {
+    this.monitorLevel = Math.max(0, Math.min(2, level));
+    this.applyMonitor();
+  }
+
+  private applyMonitor(): void {
+    const monitor = this.mic?.monitor;
+    if (!monitor || !this.ctx) return;
+    // Silent while measuring: the test sounds must reach the microphone only through the air.
+    monitor.gain.setTargetAtTime(this.measuring ? 0 : this.monitorLevel, this.ctx.currentTime, 0.01);
   }
 
   /** Peak level (0–1) of the microphone over the last ~40 ms, for an input meter. */
@@ -840,6 +870,7 @@ export class StemPlayer {
     const sounds = calibrationSignal(rate);
     const mix = this.mix;
     this.measuring = true;
+    this.applyMonitor();
     this.setMix([...mix.map((lane) => ({ ...lane, muted: true, solo: false })), { id: CALIBRATION_ID, volume: 1, muted: false, solo: false }]);
     // On bus 0, which already has its shifter if any: a new bus's shifter could arrive mid-measurement.
     this.addLocalStem(CALIBRATION_ID, { channels: [sounds], startSeconds: start / rate, recordTranspose: 0 });
@@ -862,6 +893,7 @@ export class StemPlayer {
       this.setMix(mix);
       this.seek(start / rate);
       this.measuring = false;
+      this.applyMonitor();
       this.callbacks.onPosition?.(start / rate);
     }
   }

@@ -32,6 +32,15 @@ export const TAKE_STEM_ID = '__take';
 export const NUDGE_RANGE_MS = 150;
 
 const CALIBRATION_KEY = 'gigboy-record-latency-ms';
+/** Whether, and how loud, you hear yourself while recording (kept between visits). */
+const MONITOR_KEY = 'gigboy-record-monitor';
+
+function readMonitor(): { on: boolean; level: number } {
+  const raw = readStoredString(MONITOR_KEY);
+  const [on, level] = (raw ?? '').split(':');
+  const value = Number(level);
+  return { on: on === '1', level: Number.isFinite(value) && value > 0 ? Math.min(2, value) : 1 };
+}
 
 /** Seconds of the song (the part being replaced included) played before a section is re-recorded. */
 export const COUNT_IN_SECONDS = 4;
@@ -149,6 +158,16 @@ export function useStemRecording({ playerRef, transpose, speed, defaultLabel, sa
   /** Correction for this microphone, or null when it has never been measured or set. */
   const [calibrationMs, setCalibrationMsState] = useState<number | null>(null);
   const [measuring, setMeasuring] = useState(false);
+  const [monitor, setMonitorState] = useState(readMonitor);
+  const setMonitor = useCallback((next: { on: boolean; level: number }) => {
+    setMonitorState(next);
+    writeStoredString(MONITOR_KEY, `${next.on ? 1 : 0}:${next.level}`);
+  }, []);
+  // The player hears the microphone while the recorder is open (it forgets on disarm).
+  useEffect(() => {
+    if (phase === 'off' || phase === 'arming') return;
+    playerRef.current?.setMonitor(monitor.on ? monitor.level : 0);
+  }, [phase, monitor, playerRef]);
   const [error, setError] = useState<string | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const measureAbortRef = useRef<AbortController | null>(null);
@@ -483,6 +502,8 @@ export function useStemRecording({ playerRef, transpose, speed, defaultLabel, sa
     setPunch,
     section,
     setSection,
+    monitor,
+    setMonitor,
     label,
     setLabel,
     visibility,

@@ -104,6 +104,7 @@ vi.mock('../lib/stemPlayer', async () => {
     setTranspose() {}
     setTempo() {}
     setMuteWindow() {}
+    setMonitor() {}
     stemSpan() { return null; }
     chunkPeaks() { return Promise.resolve(null); }
     chunkSeconds = 4;

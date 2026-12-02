@@ -117,6 +117,7 @@ describe('StemPlayer coordinator', () => {
       currentTime: 0,
       state: 'suspended',
       destination: {},
+      createGain: () => ({ gain: { value: 1, setTargetAtTime: vi.fn() }, connect() {}, disconnect() {} }),
       audioWorklet: { addModule: vi.fn(async () => {}) },
       resume: vi.fn(async () => {}),
       close: vi.fn(async () => {}),
