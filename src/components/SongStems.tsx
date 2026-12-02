@@ -796,8 +796,28 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, songTe
     event.preventDefault();
   };
 
-  const updateLane = (id: string, patch: Partial<LaneMix>) =>
-    setMix((prev) => (prev[id] ? { ...prev, [id]: { ...prev[id], ...patch } } : prev));
+  // Mute, solo and volume go to the mixer from the tap itself: the effect that also sends them runs
+  // only after the card has re-rendered and painted, which takes a moment on a busy phone.
+  const mixRef = useRef(mix);
+  mixRef.current = mix;
+  const takeLaneRef = useRef(takeLane);
+  takeLaneRef.current = takeLane;
+  const sendMixNow = (lanes: Record<string, Lane>, take: LaneMix) =>
+    playerRef.current?.setMix([...Object.values(lanes), ...(recording.take ? [take] : [])]);
+  const updateLane = (id: string, patch: Partial<LaneMix>) => {
+    const prev = mixRef.current;
+    if (!prev[id]) return;
+    const next = { ...prev, [id]: { ...prev[id], ...patch } };
+    mixRef.current = next;
+    sendMixNow(next, takeLaneRef.current);
+    setMix(next);
+  };
+  const updateTakeLane = (patch: Partial<LaneMix>) => {
+    const next = { ...takeLaneRef.current, ...patch };
+    takeLaneRef.current = next;
+    sendMixNow(mixRef.current, next);
+    setTakeLane(next);
+  };
 
   // Keyboard fallback for drawing a loop: [ and ] set its start and end at the playhead.
   const setMarker = (which: 'a' | 'b') => {
@@ -1220,7 +1240,7 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, songTe
                   <span className="stems-lane-dot" aria-hidden="true" />
                   <span className="stems-lane-title">{take.punch ? `${stemTitle(take.punch.stem)}, new` : 'New take'}</span>
                 </span>
-                <LaneToggles title="the new take" lane={takeLane} onChange={(patch) => setTakeLane((l) => ({ ...l, ...patch }))} />
+                <LaneToggles title="the new take" lane={takeLane} onChange={updateTakeLane} />
                 <div className="stems-waveform" aria-hidden="true" {...waveHandlers}>
                   <div className="stems-zoom">
                     <div className="stems-waveform-part" style={partStyle(take.punch ? take.startSample / take.sampleRate : start, take.pcm.length / take.sampleRate, duration)}>
@@ -1233,7 +1253,7 @@ export default function SongStems({ songId, stemsState, canEdit, songKey, songTe
                 </div>
               </div>
               <div className="stems-lane-more">
-                <VolumeSlider title="New take" volume={takeLane.volume} onChange={(volume) => setTakeLane((l) => ({ ...l, volume }))} />
+                <VolumeSlider title="New take" volume={takeLane.volume} onChange={(volume) => updateTakeLane({ volume })} />
                 <NudgeSlider value={take.nudgeMs} onChange={recording.setNudge} />
               </div>
             </li>

@@ -194,7 +194,8 @@ export function renderBlock(state: MixState, left: Float32Array, right: Float32A
     for (let s = 0; s < stems.length; s++) {
       const stem = stems[s];
       stem.gain += (stem.targetGain - stem.gain) * smoothing;
-      if (stem.gain === 0 && stem.targetGain === 0) continue;
+      // A muted part's effects keep running, so it comes back with its echo and compressor in step.
+      if (stem.gain === 0 && stem.targetGain === 0 && !stem.fx) continue;
       let sl = sampleAt(stem, chunkSize, p, 0);
       let sr = stem.channels > 1 ? sampleAt(stem, chunkSize, p, 1) : sl;
       if (interpolate && t > 0) {
