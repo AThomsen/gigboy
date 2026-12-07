@@ -3750,6 +3750,15 @@ input, select, textarea { font: inherit; color: var(--text); }
   min-width: 1ch;
 }
 
+/*
+ * A segment is as wide as the longer of its chord and its lyric, so a chord over a short
+ * or empty lyric ("fly [Em][Dm]") would butt right up against the next one. A little room
+ * after each chord keeps them apart; it only shows where the chord is the wider of the two.
+ */
+.chord-line:not(.chord-line--chord-only) .chord-name {
+  padding-right: 1ch;
+}
+
 .chord-name-btn {
   color: var(--chord);
   font-weight: 700;
