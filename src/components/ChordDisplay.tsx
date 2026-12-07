@@ -9,6 +9,9 @@ import { uniqueChords } from '../utils/strumParser';
 import { describePause, parsePause, SCROLL_HOLD_DIRECTIVE } from '../utils/scrollPause';
 import { Pause } from 'lucide-react';
 
+/** Text between chords that is notation, not lyrics: bar lines, slashes, `%`, and `(x4)` / `x4`. */
+const CHORD_ROW_MARKS_RE = /^(?:\s|[|/%]|\(\s*[x×]\s*\d+\s*\)|[x×]\s*\d+)*$/i;
+
 /**
  * Identifies exactly which chord instance was clicked, so a rename can rewrite that one
  * occurrence in the song's chordpro source (via `replaceChordOccurrence`) instead of every
@@ -236,10 +239,13 @@ function LineRenderer({
   // Chord-lyric line
   const segments = line.segments ?? [];
   const hasChords = showChords && lineHasChords(line);
-  const isChordOnly = hasChords && (!showLyrics || segments.every(seg => !seg.lyric.trim()));
+  // Between its chords the line holds nothing but bars and repeat counts (`[Em] [D] | [Am] (x4)`):
+  // those are drawn in the chord row, not as lyrics under it.
+  const marksOnly = hasChords && segments.every(seg => CHORD_ROW_MARKS_RE.test(seg.lyric));
+  const isChordOnly = hasChords && (!showLyrics || marksOnly);
   // Nothing to show on this line: lyrics without chords in a chord chart, or a chords-only
   // line (an intro riff, say) with chords hidden.
-  if (showLyrics ? !showChords && lineHasChords(line) && segments.every(seg => !seg.lyric.trim()) : !hasChords) {
+  if (showLyrics ? !showChords && lineHasChords(line) && segments.every(seg => CHORD_ROW_MARKS_RE.test(seg.lyric)) : !hasChords) {
     return null;
   }
   const isPinned = line.lineId !== undefined && pinnedLineIds?.has(line.lineId);
@@ -254,8 +260,17 @@ function LineRenderer({
         return segments.map((seg, idx) => {
           const occurrenceIndex = chordOccurrenceIndex;
           if (seg.chord) chordOccurrenceIndex++;
+          const mark = marksOnly ? seg.lyric.trim().replace(/\s+/g, ' ') : '';
           // A chord chart lists just the chords, without the room their lyrics took.
-          if (!showLyrics && !seg.chord) return null;
+          if (!showLyrics && !seg.chord && !mark) return null;
+          if (!seg.chord && mark) {
+            return (
+              <span key={idx} className="chord-segment">
+                <span className="chord-name chord-row-mark">{mark}</span>
+                {showLyrics && <span className="lyric-text"> </span>}
+              </span>
+            );
+          }
           return (
             <span key={idx} className="chord-segment">
               {hasChords && (
@@ -280,10 +295,11 @@ function LineRenderer({
                   ) : (
                     <>&nbsp;</>
                   )}
+                  {mark && <span className="chord-row-mark"> {mark}</span>}
                 </span>
               )}
               {showLyrics && (
-                <span className="lyric-text">{seg.lyric || (showChords && seg.chord ? ' ' : '')}</span>
+                <span className="lyric-text">{marksOnly ? ' ' : seg.lyric || (showChords && seg.chord ? ' ' : '')}</span>
               )}
             </span>
           );
