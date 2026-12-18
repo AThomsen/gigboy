@@ -32,6 +32,19 @@ Tocca il pulsante rosso per registrare una take direttamente dalla pagina del br
 - Lascia un **commento in un punto preciso della take** ("sistemare il passaggio a 1:12"). Compare come un segnaposto sulla forma d'onda. Tocca il suo tempo per saltarci, o il pulsante loop accanto per ripetere quel punto.
 - Le registrazioni contano nello spazio della band, mostrato nella barra laterale.
 
+## Registra la tua parte sopra gli stem
+
+Quando un brano ha degli stem, **Registra parte** nel pannello Stem permette a qualsiasi membro della band di registrare la propria parte mentre suonano gli altri stem. La registrazione parte dalla testina di riproduzione; premi **Ferma** (o il pulsante play) per chiudere la take.
+
+- **Usa le cuffie**, così gli stem non finiscono nella tua registrazione.
+- La take viene sincronizzata da sola. Gigboy cerca gli stem nella tua registrazione: da un altoparlante, o quel poco che esce dalle cuffie. Quando li sente, la take è sincronizzata esattamente e il ritardo viene ricordato per quel microfono. Quando non li sente (cuffie chiuse), usa quello che ricordava, o una stima la prima volta. Per misurare in anticipo, usa **Misura**: riproduce brevi suoni di prova e li ascolta. Con le cuffie collegate, tieni un auricolare proprio contro il loro microfono mentre misura. Così misura le cuffie con cui registrerai. Se la misura non riesce, il messaggio dice perché. Il ritardo è salvato separatamente per ogni microfono, quindi gli AirPods e il microfono del telefono hanno ciascuno il proprio.
+- Riascolta prima di salvare. Usa il cursore **Sincronia** se la take va spostata, poi **Salva parte**, **Rifai** o **Scarta**.
+- Tocca il nome di una parte che hai registrato per darle degli effetti: un **filtro anti-pop** contro i colpi di "p" e "b", un **filtro per le S** che addolcisce le "s" taglienti, un **compressore** che uniforma i passaggi forti e piano, e il **riverbero**. Senti subito le modifiche, e tutta la band sente la parte con quegli effetti.
+- Scegli **Band** per condividere la parte o **Solo io** per tenerla per te. Puoi cambiarlo più tardi con il pulsante a matita sulla tua parte, dove puoi anche rinominarla e spostarla nel tempo.
+- Le parti vengono livellate automaticamente quando suonano, così una take debole non si perde sotto gli stem.
+- Puoi anche registrare a velocità ridotta: la parte viene riportata a piena velocità quando la salvi. Una parte registrata con gli stem trasposti segue da allora l'intonazione degli stem. Per esempio, una parte registrata a +2 e riprodotta a +3 sale solo di un semitono.
+- Le parti sono salvate in Opus, circa 0,7 MB al minuto, e contano nello spazio della band. Solo gli editor della band possono rimuoverle.
+
 ## Note
 
 ![Il pannello delle note.](tool-notes)
@@ -40,7 +53,7 @@ Le tue note compaiono sempre sullo spartito. Per aggiungerle o cambiarle, apri *
 
 ## File
 
-Allega dei PDF a un brano: spartiti scansionati, un foglio con il testo, un arrangiamento per fiati. Ogni file può arrivare a 20 MB. Apri **File** per vederli o scaricarli.
+Allega dei PDF a un brano: spartiti scansionati, un foglio con il testo, un arrangiamento per fiati. Ogni file può arrivare a 20 MB. Apri **File** per vederli o scaricarli. Gli editor possono mostrarne uno come spartito del brano con il pulsante dello spartito accanto (vedi [Spartiti PDF](/help/songs#spartiti-pdf)).
 
 ## Accordi
 
@@ -50,4 +63,4 @@ Cerca la posizione di un accordo per chitarra, ukulele o pianoforte. Si apre sul
 
 ## Tablature e schemi ritmici
 
-I brani possono contenere **tablature** e **schemi ritmici**. Premi **Riproduci** sotto uno di essi per ascoltarlo e il pulsante **loop** per ripeterlo; lo stesso pulsante diventa **Ferma** durante la riproduzione. Aggiungili dall'editor del brano con **Inserisci tablatura** e **Inserisci ritmica**.
+I brani possono contenere **tablature** e **schemi ritmici**. Premi **Riproduci** sotto uno di essi per ascoltarlo e il pulsante **loop** per ripeterlo; lo stesso pulsante diventa **Ferma** durante la riproduzione. Aggiungili dall'editor del brano con i pulsanti **Tablatura** e **Ritmica**.

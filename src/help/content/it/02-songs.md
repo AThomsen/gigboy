@@ -15,19 +15,31 @@ La **Libreria** contiene tutti i brani della tua band. Clicca su un brano per ap
 
 - Scrivi nella casella di ricerca per cercare per **titolo, artista, tag o lingua**.
 - Il menu di ordinamento ordina i brani per nome, artista, lingua o data di aggiunta.
-- **Filtri** restringe l'elenco per tonalità e per tempo (lento, medio, movimentato, veloce).
+- **Filtri** restringe l'elenco per tonalità e per tempo (lento, medio, movimentato, veloce), e in **Con** ai brani con tablature, registrazioni, note, allegati o stem.
 
 ![Filtrare per tonalità e tempo.](library-filters)
 
 ## Aggiungere brani
 
-Hai tre modi per aggiungere un brano:
+Hai quattro modi per aggiungere un brano:
 
 - **Scriverlo**: premi **Nuovo brano** in cima alla Libreria e compila il modulo (vedi [Scrivere un brano](#scrivere-un-brano)).
-- **Importare file**: premi **Importa** in cima alla Libreria ("Importa file di brani o un backup zip"). Trascina file ChordPro o OnSong, oppure un intero backup `.zip` o un backup di SongbookPro (`.sbpbackup`), e Gigboy li converte.
+- **Importare file**: premi **Importa** in cima alla Libreria ("Importa file di brani o un backup zip"). Trascina file ChordPro o OnSong, oppure un intero backup `.zip` o un backup di SongbookPro (`.sbpbackup`), e Gigboy li converte. Anche i PDF diventano brani, con il nome del file e il PDF come spartito (vedi [Spartiti PDF](#spartiti-pdf)).
 - **Incollare uno spartito**: incolla un foglio di accordi da Ultimate Guitar, Chordify o CifraClub nella casella del testo e Gigboy lo converte in ChordPro. Vengono riconosciuti anche gli accordi scritti con il solfeggio (Do Re Mi).
+- **Da Ultimate Guitar**: vedi [più sotto](#da-ultimate-guitar).
 
 > **Suggerimento:** Scegli una lista in **Salva nella lista di brani** nel modulo, oppure aggiungi il brano mentre stai guardando una lista di brani, per archiviarlo subito.
+
+## Da Ultimate Guitar
+
+Premi il pulsante della chitarra in cima alla Libreria, oppure **Ultimate Guitar** sopra la casella del testo nel modulo del brano. (Se non li vedi, chi gestisce il tuo Gigboy ha disattivato la ricerca su Ultimate Guitar. L'importazione dall'app, più sotto, funziona comunque.)
+
+- **Cerca** un brano o un artista e scegli una versione. L'elenco mostra il tipo e la valutazione di ogni versione, prima le meglio valutate. Gigboy compila titolo, artista, tonalità, capotasto e accordi. Controllali, poi salva.
+- **Incolla un link** a un brano su ultimate-guitar.com, se hai già trovato quello che vuoi.
+
+**Dall'app di Ultimate Guitar su iPhone o iPad:** apri il brano, premi **Condividi** e scegli **Salva su File**. L'app lo salva come un file chiamato `lyrics_tmp`. In Gigboy apri il modulo del brano, premi **Importa file** e scegli quel file. Il file non ha titolo né artista, quindi scrivili tu.
+
+**Le versioni Pro e Official** richiedono una licenza di Ultimate Guitar, quindi compaiono nella ricerca con un lucchetto e da lì non si possono importare. Se hai una licenza, usa **Condividi → Salva su File** nell'app, come sopra. Condivide ciò che la tua licenza ti permette di vedere.
 
 ## Leggere un brano
 
@@ -62,11 +74,20 @@ La casella del testo usa ChordPro: metti gli accordi tra parentesi quadre propri
 
 - **Accordo** segna il testo selezionato come accordo.
 - **Intro, Strofa, Ritornello, Bridge…** inseriscono i marcatori di sezione.
-- **Inserisci tablatura** e **Inserisci ritmica** aggiungono una tablatura o uno schema ritmico che si può riprodurre.
-- `{hold: 16 bars, Assolo di chitarra}` su una riga a sé segna un punto in cui lo scorrimento automatico della modalità concerto si ferma, per un numero di battute (calcolate dal BPM), di secondi (`{hold: 20s}`) o finché non tocchi (`{hold}`). Vedi [Modalità concerto](/help/concert-mode).
+- **Tablatura** e **Ritmica** aggiungono una tablatura o uno schema ritmico che si può riprodurre.
+- **Pausa** aggiunge `{hold: 8 bars}` su una riga a sé sopra la riga del cursore, con l'8 selezionato così puoi scrivere il numero di battute. Una pausa come `{hold: 16 bars, Assolo di chitarra}` segna un punto in cui lo scorrimento automatico della modalità concerto si ferma, per un numero di battute (calcolate dal BPM), di secondi (`{hold: 20s}`) o finché non tocchi (`{hold}`). Vedi [Modalità concerto](/help/concert-mode).
 - **Anteprima** mostra come apparirà il brano, e annulla/ripeti sono sempre disponibili.
 
 Il tuo lavoro viene **salvato automaticamente** mentre scrivi.
+
+## Spartiti PDF
+
+Un lead sheet o uno spartito ricevuto in PDF può fare da spartito del brano: le sue pagine compaiono al posto dello spartito ChordPro, nella pagina del brano, in [modalità concerto](/help/concert-mode) e quando stampi una scaletta.
+
+- **Un nuovo brano da un PDF**: importa il PDF dalla Libreria (sopra), oppure premi **Importa file** nel modulo del brano e sceglilo. Scrivi titolo, tonalità e il resto come al solito; il testo ChordPro è facoltativo.
+- **Un brano esistente**: apri **Allegati**, aggiungi il PDF e premi il pulsante dello spartito accanto a esso. Premilo di nuovo per tornare allo spartito ChordPro. Un brano senza ChordPro mostra subito il primo PDF che aggiungi.
+
+Lo spartito è lo stesso per tutta la band e solo gli editor possono cambiarlo. Eliminando il PDF torna lo spartito ChordPro. In modalità scura le pagine sono mostrate chiare su scuro, così una pagina bianca non abbaglia sul palco. Anche le tue note scritte possono stare su uno spartito PDF.
 
 ## Cronologia delle modifiche
 

@@ -15,19 +15,31 @@ La **Biblioteca** contiene todas las canciones de tu banda. Haz clic en una canc
 
 - Escribe en el cuadro de búsqueda para buscar por **título, artista, etiquetas o idioma**.
 - El menú de orden ordena las canciones por nombre, artista, idioma o fecha de incorporación.
-- **Filtros** acota la lista por tonalidad y por tempo (lento, medio, animado, rápido).
+- **Filtros** acota la lista por tonalidad y por tempo (lento, medio, animado, rápido), y en **Tiene** a canciones con tablaturas, grabaciones, notas, adjuntos o stems.
 
 ![Filtrando por tonalidad y tempo.](library-filters)
 
 ## Añadir canciones
 
-Tienes tres formas de añadir una canción:
+Tienes cuatro formas de añadir una canción:
 
 - **Escribirla**: pulsa **Nueva canción** arriba de la Biblioteca y rellena el formulario (consulta [Escribir una canción](#escribir-una-cancion)).
-- **Importar archivos**: pulsa **Importar** arriba de la Biblioteca ("Importar archivos de canciones o una copia zip"). Suelta archivos ChordPro u OnSong, o una copia `.zip` completa o una copia de SongbookPro (`.sbpbackup`), y Gigboy los convierte.
+- **Importar archivos**: pulsa **Importar** arriba de la Biblioteca ("Importar archivos de canciones o una copia zip"). Suelta archivos ChordPro u OnSong, o una copia `.zip` completa o una copia de SongbookPro (`.sbpbackup`), y Gigboy los convierte. Los PDF también se convierten en canciones, con el nombre del archivo y el PDF como partitura (consulta [Partituras en PDF](#partituras-en-pdf)).
 - **Pegar una partitura**: pega una hoja de acordes de Ultimate Guitar, Chordify o CifraClub en el cuadro de la letra y Gigboy la convierte a ChordPro. También se reconocen los acordes escritos en solfeo (Do Re Mi).
+- **Desde Ultimate Guitar**: consulta [más abajo](#desde-ultimate-guitar).
 
 > **Consejo:** Elige una lista en **Guardar en lista de canciones** en el formulario, o añade la canción mientras estás viendo una lista de canciones, para archivarla directamente.
+
+## Desde Ultimate Guitar
+
+Pulsa el botón de la guitarra en la parte superior de la Biblioteca, o **Ultimate Guitar** sobre el cuadro de la letra en el formulario de la canción. (Si no los ves, quien administra tu Gigboy ha desactivado la búsqueda en Ultimate Guitar. Importar desde la app, más abajo, sigue funcionando.)
+
+- **Busca** una canción o un artista y elige una versión. La lista muestra el tipo y la valoración de cada versión, primero las mejor valoradas. Gigboy rellena el título, el artista, la tonalidad, la cejilla y los acordes. Revísalos y guarda.
+- **Pega un enlace** a una canción de ultimate-guitar.com, si ya has encontrado la que quieres.
+
+**Desde la app de Ultimate Guitar en iPhone o iPad:** abre la canción, pulsa **Compartir** y elige **Guardar en Archivos**. La app la guarda como un archivo llamado `lyrics_tmp`. En Gigboy, abre el formulario de la canción, pulsa **Importar archivo** y elige ese archivo. El archivo no tiene título ni artista, así que escríbelos tú.
+
+**Las versiones Pro y Official** necesitan una licencia de Ultimate Guitar, así que aparecen en la búsqueda con un candado y no se pueden importar desde ahí. Si tienes licencia, usa **Compartir → Guardar en Archivos** en la app, como arriba. Comparte lo que tu licencia te deja ver.
 
 ## Leer una canción
 
@@ -62,11 +74,20 @@ El cuadro de la letra usa ChordPro: pon los acordes entre corchetes justo donde 
 
 - **Acorde** marca el texto seleccionado como acorde.
 - **Intro, Estrofa, Estribillo, Puente…** insertan marcadores de sección.
-- **Insertar tablatura** e **Insertar rasgueo** añaden una tablatura o un patrón de rasgueo que se puede reproducir.
-- `{hold: 16 bars, Solo de guitarra}` en una línea propia marca un punto donde el desplazamiento automático del modo concierto se queda quieto, durante un número de compases (según el BPM), segundos (`{hold: 20s}`) o hasta que toques (`{hold}`). Consulta [Modo concierto](/help/concert-mode).
+- **Tablatura** y **Rasgueo** añaden una tablatura o un patrón de rasgueo que se puede reproducir.
+- **Pausa** añade `{hold: 8 bars}` en una línea propia encima de la línea del cursor, con el 8 seleccionado para que escribas el número de compases. Una pausa como `{hold: 16 bars, Solo de guitarra}` marca un punto donde el desplazamiento automático del modo concierto se queda quieto, durante un número de compases (según el BPM), segundos (`{hold: 20s}`) o hasta que toques (`{hold}`). Consulta [Modo concierto](/help/concert-mode).
 - **Vista previa** muestra cómo quedará la canción, y deshacer/rehacer siempre están disponibles.
 
 Tu trabajo se **guarda automáticamente** mientras escribes.
+
+## Partituras en PDF
+
+Un lead sheet o una partitura que te llegó en PDF puede ser la partitura de la canción: sus páginas se muestran en lugar de la partitura ChordPro, en la página de la canción, en el [modo concierto](/help/concert-mode) y al imprimir un setlist.
+
+- **Una canción nueva a partir de un PDF**: importa el PDF desde la Biblioteca (arriba), o pulsa **Importar archivo** en el formulario de la canción y elígelo. Escribe el título, la tonalidad y lo demás como siempre; la letra ChordPro es opcional.
+- **Una canción existente**: abre **Adjuntos**, añade el PDF y pulsa el botón de partitura que tiene al lado. Púlsalo otra vez para volver a la partitura ChordPro. Una canción sin ChordPro muestra al momento el primer PDF que añadas.
+
+La partitura es la misma para toda la banda y solo los editores pueden cambiarla. Al eliminar el PDF vuelve la partitura ChordPro. En modo oscuro las páginas se muestran claras sobre oscuro, para que una página blanca no deslumbre en el escenario. Tus notas escritas también pueden ir sobre una partitura en PDF.
 
 ## Historial de ediciones
 

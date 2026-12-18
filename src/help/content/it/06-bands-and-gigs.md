@@ -27,6 +27,10 @@ Prima di creare il link puoi scegliere:
 
 L'elenco dei membri mostra chi ha invitato ciascun membro.
 
+### Trasferire la proprietà
+
+Il proprietario può passare la band a un altro membro con **Trasferisci la proprietà** nelle impostazioni della band. Il nuovo proprietario deve già far parte della band (un lettore diventa editor), e tu resti come editor. Anche gli amministratori del server possono trasferire una band, per esempio quando il proprietario se n'è andato.
+
 ### Rimuovere un membro
 
 Il proprietario può rimuovere un membro con il pulsante **Rimuovi** accanto al suo nome. L'eliminazione dell'intera band si trova in fondo, in **Zona pericolosa**, e cancella tutto ciò che contiene.

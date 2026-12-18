@@ -15,19 +15,31 @@ Hver sang i Gigboy gemmes som ren **ChordPro**-tekst, så dine sange er aldrig l
 
 - Skriv i søgefeltet for at søge i **titel, kunstner, tags eller sprog**.
 - Sorteringsmenuen sorterer sangene efter navn, kunstner, sprog eller dato for tilføjelse.
-- **Filtre** indsnævrer listen efter toneart og tempo (langsom, mellem, livlig, hurtig).
+- **Filtre** indsnævrer listen efter toneart og tempo (langsom, mellem, livlig, hurtig), og under **Har** til sange med tabs, optagelser, noter, vedhæftninger eller stems.
 
 ![Filtrering efter toneart og tempo.](library-filters)
 
 ## Tilføj sange
 
-Der er tre måder at få en sang ind på:
+Der er fire måder at få en sang ind på:
 
 - **Skriv den**: tryk på **Ny sang** øverst i Biblioteket, og udfyld formularen (se [Skriv en sang](#skriv-en-sang)).
-- **Importér filer**: tryk på **Importér** øverst i Biblioteket ("Importér sangfiler eller en zip-sikkerhedskopi"). Slip ChordPro- eller OnSong-filer ind, eller en hel `.zip`-sikkerhedskopi eller en SongbookPro-sikkerhedskopi (`.sbpbackup`), så konverterer Gigboy dem.
+- **Importér filer**: tryk på **Importér** øverst i Biblioteket ("Importér sangfiler eller en zip-sikkerhedskopi"). Slip ChordPro- eller OnSong-filer ind, eller en hel `.zip`-sikkerhedskopi eller en SongbookPro-sikkerhedskopi (`.sbpbackup`), så konverterer Gigboy dem. PDF'er bliver også til sange, opkaldt efter filen, med PDF'en som ark (se [PDF-ark](#pdf-ark)).
 - **Indsæt et ark**: indsæt et akkordark fra Ultimate Guitar, Chordify eller CifraClub i tekstfeltet, så konverterer Gigboy det til ChordPro. Akkorder skrevet i solfège (Do Re Mi) genkendes også.
+- **Fra Ultimate Guitar**: se [nedenfor](#fra-ultimate-guitar).
 
 > **Tip:** Vælg en liste under **Gem i sangliste** i formularen, eller tilføj sangen, mens du ser en sangliste, så ligger den det rigtige sted med det samme.
+
+## Fra Ultimate Guitar
+
+Tryk på guitarknappen øverst i Biblioteket, eller på **Ultimate Guitar** over tekstfeltet i sangformularen. (Kan du ikke se dem, har den, der driver din Gigboy, slået søgning på Ultimate Guitar fra. Import fra appen, nedenfor, virker stadig.)
+
+- **Søg** efter en sang eller kunstner, og vælg en version. Listen viser hver versions type og bedømmelse, med de bedst bedømte først. Gigboy udfylder titel, kunstner, toneart, capo og akkorder. Tjek dem, og gem.
+- **Indsæt et link** til en sang på ultimate-guitar.com i stedet, hvis du allerede har fundet den, du vil have.
+
+**Fra Ultimate Guitar-appen på iPhone eller iPad:** åbn sangen, tryk på **Del**, og vælg **Arkivér i Filer**. Appen gemmer den som en fil ved navn `lyrics_tmp`. Åbn sangformularen i Gigboy, tryk på **Importér fil**, og vælg den fil. Filen har ingen titel eller kunstner, så dem skriver du selv.
+
+**Pro- og Official-versioner** kræver en Ultimate Guitar-licens, så de vises med en lås i søgningen og kan ikke importeres derfra. Har du en licens, så brug appens **Del → Arkivér i Filer** som ovenfor. Den deler det, din licens giver dig adgang til.
 
 ## Læs en sang
 
@@ -62,11 +74,20 @@ Tekstfeltet bruger ChordPro: sæt akkorderne i firkantede parenteser lige der, h
 
 - **Akkord** markerer den valgte tekst som en akkord.
 - **Intro, Vers, Omkvæd, C-stykke…** indsætter afsnitsmarkører.
-- **Indsæt tab** og **Indsæt slagmønster** tilføjer en guitartab eller et slagmønster, der kan afspilles.
-- `{hold: 16 bars, Guitarsolo}` på en linje for sig selv markerer et sted, hvor autorulningen i koncerttilstand står stille, i et antal takter (tidsberegnet efter BPM), sekunder (`{hold: 20s}`) eller indtil du trykker (`{hold}`). Se [Koncerttilstand](/help/concert-mode).
+- **Tab** og **Slagmønster** tilføjer en guitartab eller et slagmønster, der kan afspilles.
+- **Hold** tilføjer `{hold: 8 bars}` på en linje for sig selv over markørens linje, med 8-tallet markeret, så du kan skrive antallet af takter. Et hold som `{hold: 16 bars, Guitarsolo}` markerer et sted, hvor autorulningen i koncerttilstand står stille, i et antal takter (tidsberegnet efter BPM), sekunder (`{hold: 20s}`) eller indtil du trykker (`{hold}`). Se [Koncerttilstand](/help/concert-mode).
 - **Forhåndsvisning** viser, hvordan sangen kommer til at se ud, og fortryd/annullér fortryd er altid ved hånden.
 
 Dit arbejde **gemmes automatisk**, mens du skriver.
+
+## PDF-ark
+
+Et leadsheet eller noder, du har fået som PDF, kan være sangens ark: siderne vises i stedet for ChordPro-arket på sangsiden, i [koncerttilstand](/help/concert-mode) og når du udskriver en sætliste.
+
+- **En ny sang fra en PDF**: importér PDF'en fra Biblioteket (se ovenfor), eller tryk på **Importér fil** i sangformularen, og vælg den. Skriv titel, toneart og så videre som sædvanlig; ChordPro-teksten er valgfri.
+- **En eksisterende sang**: åbn **Vedhæftede filer**, tilføj PDF'en, og tryk på nodeknappen ved siden af den. Tryk igen for at gå tilbage til ChordPro-arket. En sang uden ChordPro viser den første PDF, du tilføjer, med det samme.
+
+Arket er det samme for hele bandet, og kun redaktører kan ændre det. Sletter du PDF'en, kommer ChordPro-arket tilbage. I mørk tilstand vises siderne lyst på mørkt, så en hvid side ikke blænder på scenen. Dine skrevne noter kan også sættes på et PDF-ark.
 
 ## Redigeringshistorik
 

@@ -32,6 +32,19 @@ Tryk på den røde knap for at optage et take direkte fra sangsiden, eller brug 
 - Skriv en **kommentar til et bestemt tidspunkt i takeet** ("ret overgangen ved 1:12"). Den vises som en nål på bølgeformen. Tryk på tiden for at springe dertil, eller på loop-knappen ved siden af for at gentage netop det stykke.
 - Optagelser tæller med i bandets lagerplads, som vises i sidepanelet.
 
+## Optag din stemme oven på stems
+
+Når en sang har stems, kan alle i bandet med **Optag stemme** i panelet Stems optage deres egen stemme, mens de andre stems spiller. Optagelsen starter fra afspilningspositionen; tryk på **Stop** (eller afspilknappen) for at afslutte takeet.
+
+- **Brug hovedtelefoner**, så stemsene ikke kommer med på din optagelse.
+- Takeet synkroniseres automatisk. Gigboy lytter efter stemsene i din optagelse: fra en højttaler, eller det lille, der siver ud af hovedtelefonerne. Når den hører dem, synkroniseres takeet præcist, og forsinkelsen huskes for den mikrofon. Når den ikke gør (lukkede hovedtelefoner), bruger den det, den huskede, eller et skøn første gang. Vil du måle på forhånd, så brug **Mål**: den afspiller korte testlyde og lytter efter dem. Med hovedtelefoner tilsluttet holder du en øresnegl helt op mod deres mikrofon, mens den måler. Så måles de hovedtelefoner, du optager med. Hvis målingen mislykkes, fortæller beskeden hvorfor. Forsinkelsen gemmes for hver mikrofon for sig, så AirPods og telefonens egen mikrofon får hver deres.
+- Lyt takeet igennem, før du gemmer. Brug skyderen **Synk**, hvis takeet skal flyttes, og vælg derefter **Gem stemme**, **Optag igen** eller **Kassér**.
+- Tryk på navnet på en stemme, du har optaget, for at give den effekter: et **popfilter** mod bump fra "p" og "b", et **S-filter**, der tæmmer skarpe s-lyde, en **kompressor**, der udjævner høje og stille passager, og **rumklang**. Du hører ændringerne med det samme, og hele bandet hører stemmen med dem.
+- Vælg **Band** for at dele stemmen eller **Kun mig** for at beholde den for dig selv. Du kan ændre det senere med blyantknappen på din stemme, hvor du også kan omdøbe den og flytte den i tid.
+- Stemmer niveaujusteres automatisk, når de afspilles, så et svagt take ikke forsvinder under stemsene.
+- Du kan også optage i lavere tempo: stemmen strækkes tilbage til fuld hastighed, når du gemmer den. En stemme optaget med stemsene transponeret følger stemsenes tonehøjde derefter. For eksempel flyttes en stemme optaget ved +2 og afspillet ved +3 kun en halv tone op.
+- Stemmer gemmes som Opus, cirka 0,7 MB i minuttet, og tæller med i bandets lagerplads. Kun bandets redaktører kan fjerne dem.
+
 ## Noter
 
 ![Notepanelet.](tool-notes)
@@ -40,7 +53,7 @@ Dine egne noter vises altid på arket. For at tilføje eller ændre dem åbner d
 
 ## Filer
 
-Vedhæft PDF'er til en sang: scannede noder, et tekstark, et blæserarrangement. Hver fil må være op til 20 MB. Åbn **Filer** for at se eller downloade dem.
+Vedhæft PDF'er til en sang: scannede noder, et tekstark, et blæserarrangement. Hver fil må være op til 20 MB. Åbn **Filer** for at se eller downloade dem. Redaktører kan vise en af dem som sangens ark med nodeknappen ved siden af den (se [PDF-ark](/help/songs#pdf-ark)).
 
 ## Akkorder
 
@@ -50,4 +63,4 @@ Slå et akkordgreb op til guitar, ukulele eller klaver. Den åbner på det instr
 
 ## Tabs og slagmønstre
 
-Sange kan indeholde **tabs** og **slagmønstre**. Tryk på **Afspil** under et af dem for at høre det og på **loop**-knappen for at gentage det; den samme knap bliver til **Stop**, mens det spiller. Tilføj dem fra sangeditoren med **Indsæt tab** og **Indsæt slagmønster**.
+Sange kan indeholde **tabs** og **slagmønstre**. Tryk på **Afspil** under et af dem for at høre det og på **loop**-knappen for at gentage det; den samme knap bliver til **Stop**, mens det spiller. Tilføj dem fra sangeditoren med knapperne **Tab** og **Slagmønster**.

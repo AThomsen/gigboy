@@ -15,7 +15,7 @@ Koncerttilstand er en ren visning til scenen. Den viser én sang ad gangen med s
 ## Det ser du på skærmen
 
 - **Toppen**: sangens plads i sætlisten (1/4), titel og kunstner, capo hvis der er en, og din sætlistenote til sangen.
-- **Arket**: akkorder over teksten. Tryk på en akkord for at se diagrammet, og tryk igen for at lukke det. Tabs og slagmønstre kan også afspilles lige der.
+- **Arket**: akkorder over teksten. Tryk på en akkord for at se diagrammet, og tryk igen for at lukke det. Tabs og slagmønstre kan også afspilles lige der. En sang med et [PDF-ark](/help/songs#pdf-ark) viser i stedet dets sider: med sider tilpasses hver PDF-side helt til skærmen; ved rulning er den lige så bred som skærmen.
 - **Dine noter**: de noter, du har skrevet på sangen (se Noter i [Værktøjer til øvning og prøver](/help/practice-tools)), vises på arket. Kun dine egne noter vises, og de kan ikke redigeres her.
 - **Næste sang**: i en sætliste viser slutningen af hver sang (sidste side, eller bunden når du ruller) et lille vink om næste sang med toneart, capo og sætlistenote. Tryk på det for at gå direkte til den sang.
 - Knapperne **Forrige / Næste** nederst. Du kan skjule dem under Indstillinger på din profilside.

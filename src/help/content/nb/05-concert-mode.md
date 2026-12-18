@@ -15,7 +15,7 @@ Konsertmodus er en ren visning for scenen. Den viser én sang om gangen med stor
 ## Hva som vises
 
 - **Toppfeltet**: sangens plass i settlisten (1/4), tittel og artist, capo hvis det er en, og settlistenotatet ditt for sangen.
-- **Arket**: akkorder over teksten. Trykk på en akkord for å se diagrammet, og trykk igjen for å lukke det. Tabs og slagmønstre kan også spilles av rett der.
+- **Arket**: akkorder over teksten. Trykk på en akkord for å se diagrammet, og trykk igjen for å lukke det. Tabs og slagmønstre kan også spilles av rett der. En sang med et [PDF-ark](/help/songs#pdf-ark) viser sidene i stedet: med sider tilpasses hver PDF-side i sin helhet til skjermen; når du ruller, er den like bred som skjermen.
 - **Notatene dine**: notatene du har skrevet på sangen (se Notater i [Verktøy for øving og prøver](/help/practice-tools)) vises på arket. Bare dine egne notater vises, og de kan ikke redigeres her.
 - **Neste sang**: i en settliste viser slutten av hver sang (siste side, eller bunnen når du ruller) et lite hint om neste sang, med toneart, capo og settlistenotat. Trykk på det for å gå rett til den sangen.
 - Knappene **Forrige / Neste** nederst. Du kan skjule dem under Innstillinger på profilsiden.

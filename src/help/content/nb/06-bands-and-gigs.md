@@ -27,6 +27,10 @@ Før du lager lenken, kan du velge:
 
 Medlemslisten viser hvem som inviterte hvert medlem.
 
+### Overføre eierskap
+
+Eieren kan gi bandet videre til et annet medlem under **Overfør eierskap** i Bandinnstillinger. Den nye eieren må allerede være med i bandet (en leser blir redaktør), og du blir værende som redaktør. Serveradministratorer kan også overføre et band, for eksempel når eieren har sluttet.
+
 ### Fjerne et medlem
 
 Eieren kan fjerne et medlem med **Fjern**-knappen ved navnet. Sletting av hele bandet ligger helt nederst, under **Faresone**, og fjerner alt i det.

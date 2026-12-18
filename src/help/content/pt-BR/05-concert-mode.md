@@ -15,7 +15,7 @@ O modo show é uma visualização limpa para tocar no palco. Mostra uma música 
 ## O que aparece na tela
 
 - **Cabeçalho**: a posição da música no setlist (1/4), título e artista, o capotraste se houver, e a sua nota do setlist para a música.
-- **A cifra**: acordes acima da letra. Toque em um acorde para ver o diagrama e toque de novo para fechá-lo. Tablaturas e padrões de batida também podem ser tocados ali mesmo.
+- **A cifra**: acordes acima da letra. Toque em um acorde para ver o diagrama e toque de novo para fechá-lo. Tablaturas e padrões de batida também podem ser tocados ali mesmo. Uma música com uma [partitura em PDF](/help/songs#partituras-em-pdf) mostra as páginas dela no lugar: com páginas, cada página do PDF cabe inteira na tela; ao rolar, ela ocupa toda a largura da tela.
 - **Suas notas**: as notas que você escreveu na música (veja Notas em [Ferramentas de estudo e ensaio](/help/practice-tools)) aparecem na cifra. Só as suas próprias notas aparecem, e elas não podem ser editadas aqui.
 - **Aviso da próxima música**: em um setlist, o fim de cada música (a última página, ou o final ao rolar) mostra um pequeno aviso com a próxima música, o tom e o capotraste dela, e a nota do setlist. Toque nele para ir direto para essa música.
 - Botões **Anterior / Próxima** embaixo. Você pode escondê-los em Preferências, na sua página de perfil.

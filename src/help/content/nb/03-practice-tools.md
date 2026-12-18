@@ -32,6 +32,19 @@ Trykk på den røde knappen for å ta opp et take rett fra sangsiden, eller bruk
 - Legg igjen en **kommentar på et tidspunkt i opptaket** («fiks overgangen på 1:12»). Den vises som en nål på bølgeformen. Trykk på tiden for å hoppe dit, eller på løkkeknappen ved siden av for å gjenta akkurat det partiet.
 - Opptak teller med i bandets lagring, som vises i sidepanelet.
 
+## Spill inn stemmen din over stemsene
+
+Når en sang har stems, kan alle i bandet bruke **Spill inn stemme** i Stems-panelet til å spille inn sin egen stemme mens de andre stemsene spilles. Innspillingen starter fra avspillingsposisjonen; trykk på **Stopp** (eller play-knappen) for å avslutte opptaket.
+
+- **Bruk hodetelefoner**, så stemsene ikke havner i opptaket ditt.
+- Opptaket synkroniseres automatisk. Gigboy lytter etter stemsene i opptaket ditt: fra en høyttaler, eller det lille som lekker ut av hodetelefonene. Når den hører dem, synkroniseres opptaket nøyaktig, og forsinkelsen huskes for den mikrofonen. Når den ikke gjør det (lukkede hodetelefoner), bruker den det den husket, eller et anslag første gang. Vil du måle på forhånd, bruker du **Mål**: den spiller korte testlyder og lytter etter dem. Med hodetelefoner tilkoblet holder du en ørepropp helt inntil mikrofonen deres mens den måler. Da måles hodetelefonene du spiller inn med. Hvis målingen mislykkes, sier meldingen hvorfor. Forsinkelsen lagres for hver mikrofon for seg, så AirPods og telefonens egen mikrofon får hver sin.
+- Lytt gjennom før du lagrer. Bruk glidebryteren **Synk** hvis opptaket må flyttes, og velg så **Lagre stemme**, **Ta på nytt** eller **Forkast**.
+- Trykk på navnet til en stemme du har spilt inn for å gi den effekter: et **popfilter** mot dunk fra «p» og «b», et **S-filter** som demper skarpe s-lyder, en **kompressor** som jevner ut sterke og svake partier, og **romklang**. Du hører endringene med en gang, og hele bandet hører stemmen med dem.
+- Velg **Band** for å dele stemmen, eller **Bare meg** for å holde den for deg selv. Du kan endre dette senere med blyantknappen på stemmen din, der du også kan gi den nytt navn og flytte den i tid.
+- Stemmer nivåjusteres automatisk når de spilles, så et svakt opptak ikke forsvinner under stemsene.
+- Du kan også spille inn i lavere tempo: stemmen strekkes tilbake til full hastighet når du lagrer den. En stemme spilt inn med stemsene transponert følger stemsenes tonehøyde fra da av. For eksempel flyttes en stemme spilt inn på +2 og spilt av på +3 bare én halvtone opp.
+- Stemmer lagres som Opus, omtrent 0,7 MB i minuttet, og teller med i bandets lagring. Bare bandets redaktører kan fjerne dem.
+
 ## Notater
 
 ![Notatpanelet.](tool-notes)
@@ -40,7 +53,7 @@ Dine egne notater vises alltid på arket. For å legge til eller endre dem åpne
 
 ## Filer
 
-Legg ved PDF-er til en sang: skannede noter, et tekstark, et blåsearrangement. Hver fil kan være opptil 20 MB. Åpne **Filer** for å se eller laste dem ned.
+Legg ved PDF-er til en sang: skannede noter, et tekstark, et blåsearrangement. Hver fil kan være opptil 20 MB. Åpne **Filer** for å se eller laste dem ned. Redaktører kan vise ett av dem som sangens ark med noteknappen ved siden av det (se [PDF-ark](/help/songs#pdf-ark)).
 
 ## Akkorder
 
@@ -50,4 +63,4 @@ Slå opp et akkordgrep for gitar, ukulele eller piano. Den åpner på instrument
 
 ## Tabs og slagmønstre
 
-Sanger kan inneholde **tabs** og **slagmønstre**. Trykk på **Spill av** under et av dem for å høre det, og på **løkke**-knappen for å gjenta det; den samme knappen blir til **Stopp** mens det spilles. Legg dem til fra sangredigereren med **Sett inn tab** og **Sett inn slagmønster**.
+Sanger kan inneholde **tabs** og **slagmønstre**. Trykk på **Spill av** under et av dem for å høre det, og på **løkke**-knappen for å gjenta det; den samme knappen blir til **Stopp** mens det spilles. Legg dem til fra sangredigereren med knappene **Tab** og **Slagmønster**.

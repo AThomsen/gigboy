@@ -15,7 +15,7 @@ La modalità concerto è una vista pulita per suonare sul palco. Mostra un brano
 ## Cosa c'è sullo schermo
 
 - **Intestazione**: la posizione del brano nella scaletta (1/4), titolo e artista, il capotasto se c'è, e la tua nota della scaletta per il brano.
-- **Lo spartito**: accordi sopra il testo. Tocca un accordo per vederne il diagramma e tocca di nuovo per chiuderlo. Anche tablature e schemi ritmici si possono riprodurre lì.
+- **Lo spartito**: accordi sopra il testo. Tocca un accordo per vederne il diagramma e tocca di nuovo per chiuderlo. Anche tablature e schemi ritmici si possono riprodurre lì. Un brano con uno [spartito PDF](/help/songs#spartiti-pdf) mostra invece le sue pagine: con le pagine, ogni pagina del PDF è adattata per intero allo schermo; scorrendo, è larga quanto lo schermo.
 - **Le tue note**: le note che hai scritto sul brano (vedi Note in [Strumenti per lo studio e le prove](/help/practice-tools)) compaiono sullo spartito. Vengono mostrate solo le tue note, e qui non si possono modificare.
 - **Avviso del brano successivo**: in una scaletta, la fine di ogni brano (l'ultima pagina, o il fondo quando scorri) mostra un piccolo avviso con il brano successivo, la sua tonalità e il capotasto, e la sua nota della scaletta. Toccalo per passare subito a quel brano.
 - I pulsanti **Precedente / Successivo** in basso. Puoi nasconderli in Preferenze, nella pagina del profilo.

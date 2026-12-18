@@ -15,7 +15,7 @@ El modo concierto es una vista limpia para tocar en el escenario. Muestra una ca
 ## Qué hay en pantalla
 
 - **Cabecera**: la posición de la canción en el setlist (1/4), su título y artista, la cejilla si la hay y tu nota del setlist para la canción.
-- **La partitura**: acordes sobre la letra. Toca un acorde para ver su diagrama y vuelve a tocar para cerrarlo. Las tablaturas y los patrones de rasgueo también se pueden reproducir ahí mismo.
+- **La partitura**: acordes sobre la letra. Toca un acorde para ver su diagrama y vuelve a tocar para cerrarlo. Las tablaturas y los patrones de rasgueo también se pueden reproducir ahí mismo. Una canción con una [partitura en PDF](/help/songs#partituras-en-pdf) muestra sus páginas en su lugar: con páginas, cada página del PDF se ajusta entera a la pantalla; al desplazar, ocupa todo el ancho de la pantalla.
 - **Tus notas**: las notas que has escrito en la canción (consulta Notas en [Herramientas de práctica y ensayo](/help/practice-tools)) se muestran sobre la partitura. Solo se muestran tus propias notas y aquí no se pueden editar.
 - **Aviso de la siguiente canción**: en un setlist, el final de cada canción (su última página, o el final al desplazar) muestra un pequeño aviso con la siguiente canción, su tonalidad y cejilla, y su nota del setlist. Tócalo para ir directamente a esa canción.
 - Los botones **Anterior / Siguiente** abajo. Puedes ocultarlos en Preferencias, en tu página de perfil.

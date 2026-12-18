@@ -32,6 +32,19 @@ Toque no botão vermelho para gravar um take direto da página da música, ou us
 - Deixe um **comentário em um momento do take** ("arrumar a virada em 1:12"). Ele aparece como um marcador na onda. Toque no tempo para pular até lá, ou no botão de loop ao lado para repetir aquele trecho.
 - As gravações contam no armazenamento da banda, mostrado na barra lateral.
 
+## Gravando sua parte sobre os stems
+
+Quando uma música tem stems, **Gravar parte** no painel de Stems deixa qualquer integrante da banda gravar a própria parte enquanto os outros stems tocam. A gravação começa da posição de reprodução; aperte **Parar** (ou o botão de play) para encerrar o take.
+
+- **Use fones de ouvido**, para os stems não entrarem na sua gravação.
+- O take é sincronizado automaticamente. O Gigboy procura os stems na sua gravação: vindos de uma caixa de som, ou o pouco que vaza dos fones. Quando os ouve, o take fica sincronizado com precisão e o atraso é lembrado para aquele microfone. Quando não ouve (fones fechados), usa o que lembrava, ou uma estimativa na primeira vez. Para medir antes, use **Medir**: ele toca sons de teste curtos e escuta. Com fones conectados, segure um fone bem encostado no microfone deles enquanto mede. Assim ele mede os fones com que você vai gravar. Se a medição falhar, a mensagem diz o porquê. O atraso é guardado separadamente para cada microfone, então os AirPods e o microfone do próprio celular têm cada um o seu.
+- Ouça antes de salvar. Use o controle **Sincronia** se o take precisar ser deslocado, e depois **Salvar parte**, **Gravar de novo** ou **Descartar**.
+- Toque no nome de uma parte que você gravou para aplicar efeitos: um **filtro anti-pop** contra os estouros de "p" e "b", um **filtro de S** que suaviza os "s" agudos, um **compressor** que equilibra trechos fortes e fracos, e **reverb**. Você ouve as mudanças na hora, e a banda toda ouve a parte com elas.
+- Escolha **Banda** para compartilhar a parte ou **Só eu** para guardá-la para você. Dá para mudar depois com o botão de lápis na sua parte, onde você também pode renomeá-la e deslocá-la no tempo.
+- As partes são niveladas automaticamente ao tocar, para um take baixo não sumir embaixo dos stems.
+- Também dá para gravar mais devagar: a parte volta à velocidade normal quando você salva. Uma parte gravada com os stems transpostos acompanha a afinação dos stems a partir daí. Por exemplo, uma parte gravada em +2 e tocada em +3 só sobe um semitom.
+- As partes são guardadas em Opus, cerca de 0,7 MB por minuto, e contam no armazenamento da banda. Só os editores da banda podem removê-las.
+
 ## Notas
 
 ![O painel de notas.](tool-notes)
@@ -40,7 +53,7 @@ Suas próprias notas sempre aparecem na cifra. Para acrescentar ou mudar notas, 
 
 ## Arquivos
 
-Anexe PDFs a uma música: partitura escaneada, folha de letra, arranjo de metais. Cada arquivo pode ter até 20 MB. Abra **Arquivos** para ver ou baixar.
+Anexe PDFs a uma música: partitura escaneada, folha de letra, arranjo de metais. Cada arquivo pode ter até 20 MB. Abra **Arquivos** para ver ou baixar. Os editores podem mostrar um deles como a cifra da música com o botão de partitura ao lado dele (veja [Partituras em PDF](/help/songs#partituras-em-pdf)).
 
 ## Acordes
 
@@ -50,4 +63,4 @@ Procure o desenho de um acorde para violão, ukulele ou piano. Ele abre no instr
 
 ## Tablaturas e padrões de batida
 
-As músicas podem conter **tablaturas** e **padrões de batida**. Aperte **Tocar** abaixo de um deles para ouvir e o botão de **repetição** para repetir; o mesmo botão vira **Parar** enquanto toca. Adicione-os no editor da música com **Inserir tablatura** e **Inserir batida**.
+As músicas podem conter **tablaturas** e **padrões de batida**. Aperte **Tocar** abaixo de um deles para ouvir e o botão de **repetição** para repetir; o mesmo botão vira **Parar** enquanto toca. Adicione-os no editor da música com os botões **Tablatura** e **Batida**.

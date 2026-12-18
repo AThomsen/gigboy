@@ -27,6 +27,10 @@ Antes de criar o link, você pode escolher:
 
 A lista de integrantes mostra quem convidou cada um.
 
+### Transferindo a propriedade
+
+O dono pode passar a banda para outro integrante em **Transferir propriedade**, nos ajustes da banda. O novo dono já precisa estar na banda (um leitor vira editor), e você continua como editor. Administradores do servidor também podem transferir uma banda, por exemplo quando o dono saiu.
+
 ### Removendo um integrante
 
 O dono pode remover um integrante com o botão **Remover** ao lado do nome. Excluir a banda inteira fica bem no final, em **Zona de perigo**, e apaga tudo o que há nela.

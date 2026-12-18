@@ -32,6 +32,19 @@ Toca el botón rojo para grabar una toma directamente desde la página de la can
 - Deja un **comentario en un momento de la toma** ("arreglar el cambio en 1:12"). Aparece como una marca sobre la onda. Toca su tiempo para saltar allí, o el botón de bucle a su lado para repetir esa parte.
 - Las grabaciones cuentan para el almacenamiento de la banda, que se muestra en la barra lateral.
 
+## Graba tu parte sobre los stems
+
+Cuando una canción tiene stems, **Grabar parte** en el panel de Stems permite a cualquier miembro de la banda grabar su propia parte mientras suenan los demás stems. La grabación empieza desde el cabezal de reproducción; pulsa **Detener** (o el botón de reproducir) para terminar la toma.
+
+- **Usa auriculares**, para que los stems no acaben en tu grabación.
+- La toma se sincroniza sola. Gigboy busca los stems en tu grabación: desde un altavoz, o lo poco que se escapa de los auriculares. Cuando los oye, la toma queda sincronizada exactamente y el retardo se recuerda para ese micrófono. Cuando no (auriculares cerrados), usa lo que recordaba, o una estimación la primera vez. Para medirlo antes, usa **Medir**: reproduce sonidos de prueba cortos y los escucha. Con auriculares conectados, acerca un auricular a su micrófono mientras mide. Así se miden los auriculares con los que vas a grabar. Si la medición falla, el mensaje dice por qué. El retardo se guarda por separado para cada micrófono, así que los AirPods y el micrófono del propio teléfono tienen cada uno el suyo.
+- Escucha la toma antes de guardar. Usa el control **Sincronía** si hay que moverla y luego **Guardar parte**, **Repetir** o **Descartar**.
+- Toca el nombre de una parte que hayas grabado para darle efectos: un **filtro antipop** contra los golpes de la "p" y la "b", un **filtro de eses** que suaviza las "s" agudas, un **compresor** que iguala los pasajes fuertes y suaves, y **reverberación**. Oyes los cambios al momento, y toda la banda oye la parte con ellos.
+- Elige **Banda** para compartir la parte o **Solo yo** para guardártela. Puedes cambiarlo después con el botón del lápiz de tu parte, donde también puedes renombrarla y moverla en el tiempo.
+- Las partes se nivelan automáticamente al reproducirse, para que una toma floja no quede tapada por los stems.
+- También puedes grabar a menor velocidad: la parte se estira de nuevo a velocidad normal al guardarla. Una parte grabada con los stems transportados sigue desde entonces la altura de los stems. Por ejemplo, una parte grabada a +2 y reproducida a +3 solo sube un semitono.
+- Las partes se guardan en Opus, unos 0,7 MB por minuto, y cuentan para el almacenamiento de la banda. Solo los editores de la banda pueden eliminarlas.
+
 ## Notas
 
 ![El panel de notas.](tool-notes)
@@ -40,7 +53,7 @@ Tus propias notas siempre se ven en la hoja. Para añadirlas o cambiarlas, abre 
 
 ## Archivos
 
-Adjunta PDF a una canción: partituras escaneadas, una hoja con la letra, un arreglo de vientos. Cada archivo puede pesar hasta 20 MB. Abre **Archivos** para verlos o descargarlos.
+Adjunta PDF a una canción: partituras escaneadas, una hoja con la letra, un arreglo de vientos. Cada archivo puede pesar hasta 20 MB. Abre **Archivos** para verlos o descargarlos. Los editores pueden mostrar uno como partitura de la canción con el botón de partitura que tiene al lado (consulta [Partituras en PDF](/help/songs#partituras-en-pdf)).
 
 ## Acordes
 
@@ -50,4 +63,4 @@ Busca la posición de un acorde para guitarra, ukelele o piano. Se abre con el i
 
 ## Tablaturas y patrones de rasgueo
 
-Las canciones pueden contener **tablaturas** y **patrones de rasgueo**. Pulsa **Reproducir** debajo de uno para oírlo y el botón de **bucle** para repetirlo; el mismo botón se convierte en **Detener** mientras suena. Añádelos desde el editor de la canción con **Insertar tablatura** e **Insertar rasgueo**.
+Las canciones pueden contener **tablaturas** y **patrones de rasgueo**. Pulsa **Reproducir** debajo de uno para oírlo y el botón de **bucle** para repetirlo; el mismo botón se convierte en **Detener** mientras suena. Añádelos desde el editor de la canción con los botones **Tablatura** y **Rasgueo**.

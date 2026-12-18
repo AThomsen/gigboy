@@ -27,6 +27,10 @@ Før du opretter linket, kan du vælge:
 
 Medlemslisten viser, hvem der inviterede hvert medlem.
 
+### Overdrag ejerskab
+
+Ejeren kan give bandet videre til et andet medlem under **Overdrag ejerskab** i Bandindstillinger. Den nye ejer skal allerede være med i bandet (en læser bliver redaktør), og du fortsætter som redaktør. Serveradministratorer kan også overdrage et band, for eksempel når ejeren er stoppet.
+
 ### Fjern et medlem
 
 Ejeren kan fjerne et medlem med knappen **Fjern** ved navnet. Sletning af hele bandet ligger helt nederst under **Farezone** og fjerner alt i det.

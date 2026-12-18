@@ -27,6 +27,10 @@ Antes de crear el enlace puedes elegir:
 
 La lista de miembros muestra quién invitó a cada uno.
 
+### Transferir la propiedad
+
+El propietario puede pasar la banda a otro miembro en **Transferir la propiedad**, en los ajustes de la banda. El nuevo propietario ya tiene que estar en la banda (un lector pasa a ser editor), y tú sigues como editor. Los administradores del servidor también pueden transferir una banda, por ejemplo cuando su propietario se ha ido.
+
 ### Quitar a un miembro
 
 El propietario puede quitar a un miembro con el botón **Quitar** junto a su nombre. Eliminar la banda entera está al final del todo, en **Zona de peligro**, y borra todo lo que contiene.
