@@ -14,6 +14,7 @@ import { renderPressKitOgHtml } from './lib/pressKitOg.js';
 import { applyAppNameToHtml, applyAppNameToManifest, readAppName } from './lib/appName.js';
 import { authPasswordRateLimit, authRateLimit } from './middleware/rateLimit.js';
 import { authRouter } from './routes/auth.js';
+import { healthRouter } from './routes/health.js';
 import { magicLinkRouter } from './routes/magicLinks.js';
 import { passkeysRouter } from './routes/passkeys.js';
 import { createUltimateGuitarRouter } from './routes/ultimateGuitar.js';
@@ -134,6 +135,10 @@ app.get('/api/time', (_req, res) => {
   // Steady: it never jumps, as Date.now() does when the machine's clock is corrected.
   res.json({ now: performance.timeOrigin + performance.now() });
 });
+
+// Liveness and readiness checks (see routes/health.ts). Ahead of the session lookup and rate
+// limits: probes come often, carry no cookie and must not be throttled.
+app.use('/api/health', healthRouter);
 
 app.use('/api', requireSameOriginWrites);
 app.use(cookieParser(process.env.SESSION_SECRET));

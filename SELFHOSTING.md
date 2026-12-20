@@ -309,6 +309,32 @@ docker compose up -d
 Migrations run automatically on startup, so new schema changes are applied before the app
 serves traffic.
 
+## Health checks
+
+For a container orchestrator's probes or an uptime monitor:
+
+- `GET /api/health` answers 200 while the server is running (liveness). It doesn't check the
+  database, so a database outage doesn't get the app restarted over and over.
+- `GET /api/health/ready` answers 200 when the database answers too, and 503 when it doesn't
+  (readiness).
+
+The server only starts listening once migrations are done, so a startup probe on `/api/health`
+also covers a long migration. In Kubernetes, for example:
+
+```yaml
+startupProbe:
+  httpGet: { path: /api/health, port: 6168 }
+  periodSeconds: 5
+  failureThreshold: 60
+readinessProbe:
+  httpGet: { path: /api/health/ready, port: 6168 }
+  periodSeconds: 10
+livenessProbe:
+  httpGet: { path: /api/health, port: 6168 }
+  periodSeconds: 20
+  timeoutSeconds: 5
+```
+
 ## Development (without Docker)
 
 Run a local Postgres instance yourself, then:

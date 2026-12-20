@@ -44,6 +44,8 @@ pre-1.0: minor bumps for features, patch bumps for fixes.
   dark and stage themes. Rendered in the browser with pdf.js, loaded only when a sheet is shown.
   Adds a database migration (`songs.sheet_attachment_id`, applied automatically by the Docker
   image).
+- **Health checks.** `GET /api/health` (the server is up) and `GET /api/health/ready` (and the
+  database answers) for Kubernetes probes or an uptime monitor. See SELFHOSTING.md → Health checks.
 
 ## [0.7.4] - 2026-12-26
 
