@@ -149,7 +149,21 @@
     "bandInviteJoin": "Sign in to join {{band}}.",
     "bandInviteNoAccount": "No account yet? Ask your server admin for an account invite link, open it, and the band invite will be picked up afterwards.",
     "noAccountYet": "No account yet?",
-    "createAccount": "Create one"
+    "createAccount": "Create one",
+    "sendNewCodeIn": "Send a new code ({{seconds}}s)",
+    "checkEmailTitle": "Check your email",
+    "emailMeCode": "Email me a sign-in code",
+    "or": "or",
+    "useDifferentEmail": "Use a different email",
+    "enterCode": "Enter the 6-digit code from the email.",
+    "withPasskey": "Sign in with a passkey",
+    "sendNewCode": "Send a new code",
+    "failed": "Sign-in failed.",
+    "codeSent": "If <strong>{{email}}</strong> has an account, we’ve sent it a 6-digit code. Enter it here, or open the link in the email on this device.",
+    "forgotPassword": "Forgot your password? Email me a sign-in code",
+    "sendingCode": "Sending...",
+    "signInCode": "Sign-in code",
+    "enterEmailFirst": "Enter your email address first."
   },
   "bandSignup": {
     "title": "Join {{band}}",
@@ -254,7 +268,9 @@
       "tapToTurnHint": "Tap the chart to turn pages (left half back, right half forward), or when scrolling, to scroll (upper half up, lower half down). Turn off if stray taps get in your way; swipes, keys and the buttons still work.",
       "navButtons": "Previous / Next buttons",
       "navButtonsHint": "Show the Previous and Next buttons at the bottom of the screen. Turn off for more room if you turn pages by tapping, swiping or with a pedal."
-    }
+    },
+    "setPassword": "Set password",
+    "passwordSet": "Password set."
   },
   "tuner": {
     "start": "Start tuner",
@@ -394,7 +410,10 @@
     "demoNoMembers": "Managing members is disabled in the demo.",
     "demoNoAdmin": "Admin actions are disabled in the demo.",
     "savePreferences": "Failed to save preferences.",
-    "saveScrollSpeed": "Failed to save the scroll speed."
+    "saveScrollSpeed": "Failed to save the scroll speed.",
+    "demoNoPasskeys": "Passkeys are disabled in the demo.",
+    "demoNoEmailSignIn": "Email sign-in is disabled in the demo.",
+    "sendSignInEmail": "Failed to send the email."
   },
   "serverErrors": {
     "aValidEmailIsRequired": "A valid email is required.",
@@ -485,7 +504,23 @@
     "scrollSecondsInvalid": "scrollSeconds must be a number.",
     "enterPasswordToChangeEmail": "Enter your current password to change your email.",
     "enterPasswordToDeleteAccount": "Enter your current password to delete your account.",
-    "onlyAdminCannotDeleteAccount": "You are the only admin. Make someone else an admin before deleting your account."
+    "onlyAdminCannotDeleteAccount": "You are the only admin. Make someone else an admin before deleting your account.",
+    "wrongSignInLink": "This sign-in link has expired or was already used. Request a new one.",
+    "passkeyNotRegistered": "That passkey isn’t registered on this server. Sign in another way, then add it in your profile.",
+    "passkeySignInFailed": "Passkey sign-in failed. Please try again.",
+    "passkeyAlreadyRegistered": "This passkey is already registered.",
+    "passwordSignInDisabled": "Password sign-in is disabled on this server.",
+    "enterAValidEmailAddress": "Enter a valid email address.",
+    "emailSignInNotEnabled": "Email sign-in is not enabled on this server.",
+    "passwordsDisabled": "Passwords are disabled on this server.",
+    "enterThe6DigitCode": "Enter the 6-digit code from the email.",
+    "passkeyNameLength": "Name must be 1–{{max}} characters.",
+    "onlyWayToSignIn": "This is your only way to sign in. Set a password before removing it.",
+    "passkeyNotFound": "Passkey not found.",
+    "anotherAccountUsesThisEmail": "Another account already uses this email.",
+    "passkeySetupFailed": "Passkey setup failed. Please try again.",
+    "wrongSignInCode": "That code is wrong or has expired. Request a new one.",
+    "passkeysNotEnabled": "Passkeys are not enabled on this server."
   },
   "songList": {
     "noLyricPreview": "No lyric preview available yet.",
@@ -1759,7 +1794,12 @@
     },
     "bandsIntro": "Every band on this instance. <strong>Allow new member sign-up</strong> decides who in a band may create invite links that let people without an account create one and join: nobody, the band’s owner, or its owner and editors. Tightening it also stops sign-up through links already shared.",
     "memberCount_one": "{{count}} member",
-    "memberCount_other": "{{count}} members"
+    "memberCount_other": "{{count}} members",
+    "changeEmailFailed": "Failed to change email.",
+    "changeEmail": "Change email",
+    "emailChanged": "Email changed to {{email}}.",
+    "enterValidEmail": "Enter a valid email address.",
+    "newEmailFor": "New email for {{name}}. Sign-in codes go to this address, so this is how to restore access for someone who lost theirs."
   },
   "help": {
     "intro": "How to do things in Gigboy, from your first song to walking on stage.",
@@ -1908,5 +1948,38 @@
     "gig": "Gig",
     "rider": "Tech rider",
     "pressKit": "Press kit"
+  },
+  "magicLink": {
+    "title": "Sign in to GIGBOY",
+    "continueHere": "Continue to sign in on this device.",
+    "incomplete": "This sign-in link is incomplete. Copy the whole link from the email, or use the code instead.",
+    "installedAppHint": "Using GIGBOY as an installed app? This link opened in your browser instead. Go back to the app and type the 6-digit code from the email there.",
+    "goToSignIn": "Go to sign in"
+  },
+  "passkeys": {
+    "title": "Passkeys",
+    "description": "Sign in with your fingerprint, face or screen lock instead of a password. Add one on each device you use — passkeys saved to iCloud Keychain or Google Password Manager follow you to your other devices.",
+    "none": "No passkeys yet.",
+    "nameLabel": "Passkey name",
+    "added": "Added {{date}}",
+    "lastUsed": "last used {{date}}",
+    "renameLabel": "Rename {{name}}",
+    "removeLabel": "Remove {{name}}",
+    "confirmRemove": "Remove “{{name}}”? You won’t be able to sign in with it any more.",
+    "addedToast": "Passkey added.",
+    "removedToast": "Passkey removed.",
+    "renameFailed": "Failed to rename passkey.",
+    "removeFailed": "Failed to remove passkey.",
+    "waiting": "Waiting for passkey…",
+    "addOnDevice": "Add a passkey on this device",
+    "unsupported": "This browser can’t create passkeys.",
+    "offerTitle": "Add a passkey?",
+    "offerBody": "Your account is ready. With a passkey you sign in with this device’s fingerprint, face or screen lock — no password to remember.",
+    "offerBodyEmail": "You can always sign in with a code sent to your email instead.",
+    "add": "Add a passkey",
+    "skip": "Skip for now",
+    "alreadyOnDevice": "This device already has a passkey for your account.",
+    "setupFailed": "Passkey setup failed.",
+    "signInFailed": "Passkey sign-in failed."
   }
 }
