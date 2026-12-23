@@ -10103,6 +10103,22 @@ input, select, textarea { font: inherit; color: var(--text); }
   gap: var(--space-md);
 }
 
+.bands-transfer-form,
+.bands-transfer-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-md);
+}
+
+.bands-transfer-confirm p {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.bands-settings-admin {
+  max-width: 40rem;
+}
+
 .bands-invite-intro {
   margin: 0;
   font-size: var(--text-sm);

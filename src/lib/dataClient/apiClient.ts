@@ -175,6 +175,13 @@ const bandsClient: BandsClient = {
       return { user: null, bandId: null, error: err instanceof Error ? err.message : i18n.t('dataErrors.createAccount') };
     }
   },
+  async transferOwnership(bandId, userId) {
+    const data = await apiFetch<{ band: Band }>(`/bands/${bandId}/transfer-ownership`, {
+      method: 'POST',
+      body: JSON.stringify({ userId }),
+    });
+    return data.band;
+  },
   async removeMember(bandId, userId) {
     await apiFetch<Record<string, never>>(`/bands/${bandId}/members/${userId}`, { method: 'DELETE' });
   },

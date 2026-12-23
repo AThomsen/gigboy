@@ -16,6 +16,8 @@ export interface User {
   /** Saved interface language; null/absent means follow the browser. */
   language?: string | null;
   role: 'member' | 'admin';
+  /** Whether this user may create bands (server's ANYONE_CAN_CREATE_BANDS, or admin). Missing = true. */
+  canCreateBands?: boolean;
   storageQuotaBytes: number;
   /** Optional so older payloads / fixtures without it still type-check; treat missing as {}. */
   preferences?: UserPreferences;

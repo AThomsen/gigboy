@@ -266,6 +266,8 @@ export interface BandsClient {
     inviteId: string,
     input: AcceptInviteInput,
   ): Promise<{ user: User | null; bandId: string | null; error: string | null }>;
+  /** Makes another member the owner. Allowed for the current owner and site admins. Returns the band. */
+  transferOwnership(bandId: string, userId: string): Promise<Band>;
   /** Owner can remove any member; a user can remove themself (leave). */
   removeMember(bandId: string, userId: string): Promise<void>;
 }

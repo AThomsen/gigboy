@@ -1,13 +1,14 @@
 import { Router } from 'express';
 import { and, eq } from 'drizzle-orm';
 import { db } from '../db/client.js';
-import { bandInvites, bandMembers, bands } from '../db/schema.js';
+import { bandInvites, bandMembers, bands, users } from '../db/schema.js';
 import { requireAuth } from '../middleware/session.js';
 import { getBandStorageKeys } from '../lib/storageQuota.js';
 import { localStorageAdapter } from '../storage/localStorageAdapter.js';
 import { requireBandEditor, requireBandMember } from '../middleware/bandAccess.js';
 import { toBandApi } from '../lib/band.js';
 import { canInviteWithSignup, inviterStillInBand } from '../lib/bandSignup.js';
+import { canCreateBands } from '../lib/user.js';
 import { resolveOrigin } from '../lib/http.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -34,6 +35,11 @@ bandsRouter.get('/', async (req, res) => {
 
 bandsRouter.post('/', async (req, res) => {
   try {
+    const [creator] = await db.select({ role: users.role }).from(users).where(eq(users.id, req.userId!)).limit(1);
+    if (!creator || !canCreateBands(creator.role)) {
+      res.status(403).json({ error: 'Only admins can create bands on this server.' });
+      return;
+    }
     const body = (req.body ?? {}) as Record<string, unknown>;
     const name = typeof body.name === 'string' ? body.name.trim() : '';
     if (!name) {
@@ -193,6 +199,65 @@ bandsRouter.post('/invites/:inviteId/accept', async (req, res) => {
     res.json({ band: await toBandApi(bandRows[0]) });
   } catch (err) {
     console.error('Failed to accept invite:', err);
+    res.status(500).json({ error: 'Something went wrong. Please try again.' });
+  }
+});
+
+/**
+ * Hands the band to another member. Allowed for the current owner and for site admins (who need
+ * not be members). A viewer who becomes owner is made an editor, since owners always edit.
+ */
+bandsRouter.post('/:id/transfer-ownership', async (req, res) => {
+  try {
+    const bandId = req.params.id;
+    const { userId: newOwnerId } = (req.body ?? {}) as Record<string, unknown>;
+    if (typeof newOwnerId !== 'string' || !newOwnerId) {
+      res.status(400).json({ error: 'userId is required.' });
+      return;
+    }
+    const [band] = await db.select().from(bands).where(eq(bands.id, bandId)).limit(1);
+    if (!band) {
+      res.status(404).json({ error: 'Band not found.' });
+      return;
+    }
+    if (band.ownerId !== req.userId) {
+      const [caller] = await db.select({ role: users.role }).from(users).where(eq(users.id, req.userId!)).limit(1);
+      if (caller?.role !== 'admin') {
+        res.status(403).json({ error: 'Only the band owner or an admin can transfer ownership.' });
+        return;
+      }
+    }
+    if (newOwnerId === band.ownerId) {
+      res.status(409).json({ error: 'That member already owns the band.' });
+      return;
+    }
+    const [member] = await db
+      .select({ role: bandMembers.role })
+      .from(bandMembers)
+      .where(and(eq(bandMembers.bandId, bandId), eq(bandMembers.userId, newOwnerId)))
+      .limit(1);
+    if (!member) {
+      res.status(400).json({ error: 'The new owner must be a member of the band.' });
+      return;
+    }
+
+    const row = await db.transaction(async (tx) => {
+      if (member.role !== 'editor') {
+        await tx
+          .update(bandMembers)
+          .set({ role: 'editor' })
+          .where(and(eq(bandMembers.bandId, bandId), eq(bandMembers.userId, newOwnerId)));
+      }
+      const [updated] = await tx
+        .update(bands)
+        .set({ ownerId: newOwnerId, updatedAt: new Date() })
+        .where(eq(bands.id, bandId))
+        .returning();
+      return updated;
+    });
+    res.json({ band: await toBandApi(row) });
+  } catch (err) {
+    console.error('Failed to transfer band ownership:', err);
     res.status(500).json({ error: 'Something went wrong. Please try again.' });
   }
 });

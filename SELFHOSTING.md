@@ -124,6 +124,16 @@ links already shared by people it no longer allows. Anyone holding such a link c
 account until it expires. New accounts remember who invited them (shown on the Users tab), and
 band members remember whose link they joined through (shown in the band's member list).
 
+**Who can create bands** — by default every account can create bands (and owns the ones it
+creates). Set `ANYONE_CAN_CREATE_BANDS=false` to let only admins create bands; everyone else then
+joins bands through invite links. Changing it doesn't affect bands that already exist.
+
+**Transferring band ownership** — a band's owner can hand it to another member in the band's
+settings, under **Transfer ownership**. Admins can do the same for any band they're a member of —
+useful when an owner leaves, or when an admin sets bands up for others while
+`ANYONE_CAN_CREATE_BANDS=false`. The new owner must already be a member; a viewer is made an
+editor. The band's storage then counts against the new owner's quota.
+
 **Promoting/demoting admins** — on the Users tab (`/admin/users`), each user (other than
 yourself) has a "Make admin" / "Remove admin" button to grant or revoke site-wide admin access
 (inviting users, managing storage quotas, deleting accounts). You can't change your own role

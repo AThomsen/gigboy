@@ -27,6 +27,10 @@ Before you create the link you can choose:
 
 The member list shows who invited each member.
 
+### Transferring ownership
+
+The owner can hand the band to another member under **Transfer ownership** in Band settings. The new owner must already be in the band (a viewer becomes an editor), and you stay on as an editor. Server admins can transfer a band too, for example when its owner has left.
+
 ### Removing a member
 
 The owner can remove a member with the **Remove** button next to their name. Deleting the whole band is at the very bottom, under **Danger zone**, and removes everything in it.

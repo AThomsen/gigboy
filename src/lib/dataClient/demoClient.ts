@@ -73,6 +73,9 @@ const bandsClient: BandsClient = {
   removeMember: async () => {
     throw new Error(i18n.t('dataErrors.demoNoMembers'));
   },
+  transferOwnership: async () => {
+    throw new Error('Managing members is disabled in the demo.');
+  },
 };
 
 const authClient: AuthClient = {

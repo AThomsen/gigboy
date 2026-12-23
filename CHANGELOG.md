@@ -9,6 +9,10 @@ pre-1.0: minor bumps for features, patch bumps for fixes.
 ## [Unreleased]
 
 ### Added
+- **Admin control over band creation and ownership.** `ANYONE_CAN_CREATE_BANDS=false` lets only
+  admins create bands (the sidebar hides the create button for everyone else). Band owners and
+  site admins can transfer a band to another member from Band settings (a viewer becomes an
+  editor). See SELFHOSTING.md.
 - **Passwordless sign-in.** Two new sign-in methods alongside passwords, each switched on in
   `.env`: **emailed sign-in** (`AUTH_MAGIC_LINKS`, a one-time link plus a 6-digit code to type
   into the installed app; needs SMTP) and **passkeys** (`AUTH_PASSKEYS`, needs HTTPS).

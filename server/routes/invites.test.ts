@@ -383,3 +383,48 @@ describe('band invite links after someone leaves', () => {
     expect((await call('POST', `/api/bands/invites/${link}/accept`, 'late')).status).toBe(409);
   });
 });
+
+describe('band creation', () => {
+  it('is open to everyone by default, and admin-only with ANYONE_CAN_CREATE_BANDS=false', async () => {
+    const previous = process.env.ANYONE_CAN_CREATE_BANDS;
+    try {
+      delete process.env.ANYONE_CAN_CREATE_BANDS;
+      expect((await call('POST', '/api/bands', 'viewer', { name: 'Open' })).status).toBe(200);
+      process.env.ANYONE_CAN_CREATE_BANDS = 'false';
+      const refused = await call('POST', '/api/bands', 'viewer', { name: 'Closed' });
+      expect(refused.status).toBe(403);
+      expect(refused.json.error).toMatch(/Only admins/);
+      expect((await call('POST', '/api/bands', 'admin', { name: 'By admin' })).status).toBe(200);
+    } finally {
+      if (previous === undefined) delete process.env.ANYONE_CAN_CREATE_BANDS;
+      else process.env.ANYONE_CAN_CREATE_BANDS = previous;
+    }
+  });
+});
+
+describe('band ownership transfer', () => {
+  it('lets the owner hand the band to a member, promoting a viewer to editor', async () => {
+    const band = (await call('POST', '/api/bands', 'other', { name: 'Handover' })).json.band as { id: string };
+    await h.exec(`INSERT INTO band_members (band_id, user_id, role) VALUES ('${band.id}', 'viewer', 'viewer')`);
+
+    expect((await call('POST', `/api/bands/${band.id}/transfer-ownership`, 'viewer', { userId: 'viewer' })).status).toBe(403);
+    expect((await call('POST', `/api/bands/${band.id}/transfer-ownership`, 'other', { userId: 'editor' })).status).toBe(400);
+    expect((await call('POST', `/api/bands/${band.id}/transfer-ownership`, 'other', { userId: 'other' })).status).toBe(409);
+    expect((await call('POST', `/api/bands/${band.id}/transfer-ownership`, 'other', {})).status).toBe(400);
+
+    const moved = await call('POST', `/api/bands/${band.id}/transfer-ownership`, 'other', { userId: 'viewer' });
+    expect(moved.status).toBe(200);
+    expect(moved.json.band).toMatchObject({ ownerId: 'viewer', memberRoles: { viewer: 'editor', other: 'editor' } });
+    // The previous owner is now just a member.
+    expect((await call('POST', `/api/bands/${band.id}/transfer-ownership`, 'other', { userId: 'other' })).status).toBe(403);
+  });
+
+  it('lets a site admin transfer a band they are not a member of', async () => {
+    const band = (await call('POST', '/api/bands', 'other', { name: 'Admin handover' })).json.band as { id: string };
+    await h.exec(`INSERT INTO band_members (band_id, user_id, role) VALUES ('${band.id}', 'editor', 'editor')`);
+    const moved = await call('POST', `/api/bands/${band.id}/transfer-ownership`, 'admin', { userId: 'editor' });
+    expect(moved.status).toBe(200);
+    expect(moved.json.band.ownerId).toBe('editor');
+    expect((await call('POST', '/api/bands/missing/transfer-ownership', 'admin', { userId: 'editor' })).status).toBe(404);
+  });
+});

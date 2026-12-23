@@ -25,6 +25,7 @@ import { getAuthConfig } from './lib/authConfig.js';
 import { checkMailerAtStartup } from './lib/mailer.js';
 import { adminInvitesRouter, publicInvitesRouter } from './routes/invites.js';
 import { publicBandInvitesRouter } from './routes/bandInvites.js';
+import { anyoneCanCreateBands } from './lib/user.js';
 import { adminUsersRouter } from './routes/adminUsers.js';
 import { adminBandsRouter } from './routes/adminBands.js';
 import { bandsRouter } from './routes/bands.js';
@@ -87,6 +88,8 @@ console.log(
 if (process.env.PUBLIC_ORIGIN?.trim().startsWith('https://') && process.env.COOKIE_SECURE !== 'true') {
   console.warn('PUBLIC_ORIGIN is https:// but COOKIE_SECURE is not "true". Set COOKIE_SECURE=true so the session cookie is only sent over HTTPS.');
 }
+// Validated here so a bad ANYONE_CAN_CREATE_BANDS value stops startup instead of a request.
+console.log(`Band creation: ${anyoneCanCreateBands() ? 'everyone' : 'admins only'}`);
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 6168;
