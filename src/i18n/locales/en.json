@@ -576,13 +576,15 @@
       "tabs": "Tabs",
       "recordings": "Recordings",
       "notes": "Notes",
-      "attachments": "Files"
+      "attachments": "Files",
+      "stems": "Stems"
     },
     "hasChip": {
       "tabs": "Has tabs",
       "recordings": "Has recordings",
       "notes": "Has notes",
-      "attachments": "Has files"
+      "attachments": "Has files",
+      "stems": "Has stems"
     },
     "quickFilters": "Quick filters",
     "removeFilter": "Remove filter {{label}}",
@@ -608,7 +610,10 @@
     "attachments_one": "{{count}} file",
     "attachments_other": "{{count}} files",
     "recordings_one": "{{count}} recording",
-    "recordings_other": "{{count}} recordings"
+    "recordings_other": "{{count}} recordings",
+    "stems_one": "{{count}} stem",
+    "stems_other": "{{count}} stems",
+    "stemsLabel": "Stems"
   },
   "songView": {
     "bandLibrary": "Band library",

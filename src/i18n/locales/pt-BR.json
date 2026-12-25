@@ -381,13 +381,15 @@
       "tabs": "Tablaturas",
       "recordings": "Gravações",
       "notes": "Notas",
-      "attachments": "Arquivos"
+      "attachments": "Arquivos",
+      "stems": "Stems"
     },
     "hasChip": {
       "tabs": "Com tablatura",
       "recordings": "Com gravações",
       "notes": "Com notas",
-      "attachments": "Com arquivos"
+      "attachments": "Com arquivos",
+      "stems": "Com stems"
     },
     "quickFilters": "Filtros rápidos",
     "removeFilter": "Remover filtro {{label}}",
@@ -417,7 +419,11 @@
     "recordings_other": "{{count}} gravações",
     "notes_many": "{{count}} notas",
     "attachments_many": "{{count}} anexos",
-    "recordings_many": "{{count}} gravações"
+    "recordings_many": "{{count}} gravações",
+    "stems_one": "{{count}} stem",
+    "stems_other": "{{count}} stems",
+    "stems_many": "{{count}} stems",
+    "stemsLabel": "Stems"
   },
   "songView": {
     "bandLibrary": "Biblioteca da banda",

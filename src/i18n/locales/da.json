@@ -379,13 +379,15 @@
       "tabs": "Tabulatur",
       "recordings": "Optagelser",
       "notes": "Noter",
-      "attachments": "Filer"
+      "attachments": "Filer",
+      "stems": "Stems"
     },
     "hasChip": {
       "tabs": "Har tabulatur",
       "recordings": "Har optagelser",
       "notes": "Har noter",
-      "attachments": "Har filer"
+      "attachments": "Har filer",
+      "stems": "Har stems"
     },
     "quickFilters": "Hurtigfiltre",
     "removeFilter": "Fjern filteret {{label}}",
@@ -411,7 +413,10 @@
     "attachments_one": "{{count}} fil",
     "attachments_other": "{{count}} filer",
     "recordings_one": "{{count}} optagelse",
-    "recordings_other": "{{count}} optagelser"
+    "recordings_other": "{{count}} optagelser",
+    "stems_one": "{{count}} stem",
+    "stems_other": "{{count}} stems",
+    "stemsLabel": "Stems"
   },
   "songView": {
     "bandLibrary": "Bandets bibliotek",

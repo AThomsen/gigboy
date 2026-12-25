@@ -72,8 +72,8 @@ export default function SongMetaBadges({ song, counts, pulseTempo = false }: Pro
         </span>
       )}
       {counts && (counts.stems ?? 0) > 0 && (
-        <span className="song-meta-badge" title={`${counts.stems} stem${counts.stems === 1 ? '' : 's'}`}>
-          <Layers size={11} /> Stems
+        <span className="song-meta-badge" title={t('songMeta.stems', { count: counts.stems })}>
+          <Layers size={11} /> {t('songMeta.stemsLabel')}
         </span>
       )}
     </>
