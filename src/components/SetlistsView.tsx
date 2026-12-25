@@ -3,7 +3,6 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ArrowUpDown, Check, ChevronUp, ChevronDown, Hourglass, Trash2, Music, Plus, Search, X, PenLine, Play, Printer, FileText, ListMusic } from 'lucide-react';
 import type { SetlistBreak, Song, SongList } from '../types';
 import { useBands } from '../context/BandsContext';
-import LanguageBadge from './LanguageBadge';
 import SongMetaBadges from './SongMetaBadges';
 import SearchClearButton from './SearchClearButton';
 import toast from '../utils/anchoredToast';
@@ -616,7 +615,6 @@ export default function SetlistsView({
                       {note ? <span className="setlist-song-note-preview">{t('setlists.notePreview', { note })}</span> : null}
                     </div>
                     <div className="setlist-song-meta">
-                      <LanguageBadge code={song.language} size="sm" />
                       {song.tags?.map((tag) => (
                         <span key={tag} className="tag">
                           {tag}
