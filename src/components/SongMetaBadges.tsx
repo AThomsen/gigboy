@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Gauge, KeyRound, StickyNote, Paperclip, Mic, Calendar, Clock, Guitar, Layers } from 'lucide-react';
+import { Gauge, StickyNote, Paperclip, Mic, Calendar, Clock, Guitar, Layers } from 'lucide-react';
 import type { Song } from '../types';
 import type { SongBadgeCounts } from '../hooks/useSongListBadges';
 import { formatDuration } from '../utils/duration';
@@ -29,7 +29,7 @@ export default function SongMetaBadges({ song, counts, pulseTempo = false }: Pro
     <>
       {song.key && (
         <span className="song-meta-badge song-meta-badge--key" title={t('songMeta.key', { key: song.key })}>
-          <KeyRound size={11} /> {song.key}
+          {song.key}
         </span>
       )}
       {hasTabs && (
