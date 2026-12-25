@@ -40,6 +40,12 @@ const FALLBACK_COLORS = ['#2fa7b8', '#b8579e', '#7a9a2f', '#c96a3a', '#5a6fd1'];
 /** Stems that duplicate the full song; they start muted in the player. */
 export const FULL_MIX_STEMS = new Set(['original', 'mix']);
 
+/** Stems the player mutes until the mix is changed on this device: full mixes and the click track. */
+export function stemStartsMuted(name: string): boolean {
+  const key = name.trim().toLowerCase();
+  return FULL_MIX_STEMS.has(key) || key === 'click';
+}
+
 const MATCH_ORDER = [...KNOWN_STEMS].sort((a, b) => b.length - a.length);
 
 /** Formats the stem player decodes (src/lib/stems/streamDecoder.ts). */

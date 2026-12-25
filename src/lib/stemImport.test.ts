@@ -8,6 +8,7 @@ import {
   stemLengthsDiffer,
   stemNamesForFiles,
   stemSortOrder,
+  stemStartsMuted,
 } from './stemImport';
 
 describe('stemNamesForFiles', () => {
@@ -98,5 +99,16 @@ describe('collectStems', () => {
     ]);
     expect(stems).toHaveLength(1);
     expect((await stems[0].getFile()).type).toBe('audio/wav');
+  });
+});
+
+describe('stemStartsMuted', () => {
+  it('mutes the click track and full mixes, whatever their case', () => {
+    expect(stemStartsMuted('click')).toBe(true);
+    expect(stemStartsMuted('Click')).toBe(true);
+    expect(stemStartsMuted('original')).toBe(true);
+    expect(stemStartsMuted('mix')).toBe(true);
+    expect(stemStartsMuted('drums')).toBe(false);
+    expect(stemStartsMuted('click guitar')).toBe(false);
   });
 });

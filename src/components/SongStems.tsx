@@ -11,7 +11,7 @@ import { DETAIL_MAX_VIEW_SECONDS, useWaveDetail } from '../hooks/useWaveDetail';
 import HoldPicker from './HoldPicker';
 import { hasEffects, sanitizeEffects, type StemEffectSettings } from '../lib/stems/stemEffects';
 import { useScreenWakeLock } from '../hooks/useScreenWakeLock';
-import { FULL_MIX_STEMS, STEM_IMPORT_ACCEPT, stemColor } from '../lib/stemImport';
+import { STEM_IMPORT_ACCEPT, stemColor, stemStartsMuted } from '../lib/stemImport';
 import { MAX_SPEED_PERCENT, MAX_TRANSPOSE, MIN_SPEED_PERCENT, normalizeLoop, StemPlayer, type LaneMix } from '../lib/stemPlayer';
 import { transposeChord } from '../utils/chordParser';
 import { showConfirmToast } from '../utils/toastDialogs';
@@ -431,7 +431,7 @@ function NudgeSlider({ value, onChange, onCommit }: { value: number; onChange: (
 type Lane = LaneMix & { version: string };
 
 function defaultMix(stem: SongStem): Lane {
-  return { id: stem.id, version: stem.createdAt, volume: 1, muted: FULL_MIX_STEMS.has(stem.name), solo: false };
+  return { id: stem.id, version: stem.createdAt, volume: 1, muted: stemStartsMuted(stem.name), solo: false };
 }
 
 function isDefaultMix(lane: Lane, stem: SongStem): boolean {
